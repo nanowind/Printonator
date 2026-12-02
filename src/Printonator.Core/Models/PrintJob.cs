@@ -476,7 +476,14 @@ public sealed class PrintJob
         }
 
         // Plain pages: 2,5 | 3-4 | 1-2,7
-        return ParseRange(raw, 1, Math.Max(PageCount, 1), $"File có {PageCount} trang.");
+        // PageCount CHƯA BIẾT (job vừa thêm, chưa engine nào đếm trang) → KHÔNG chặn cận trên.
+        // Trước đây lấy Math.Max(PageCount,1) = 1 nên file 10 trang nhập "1-3" bị từ chối
+        // "ngoài phạm vi (1-1)" ngay trong dialog, trước khi có ai kịp đếm (bug 2026-11-27).
+        // Chỉ kiểm CÚ PHÁP ở đây; cận thật do engine kiểm lúc in (Word đã đếm xong trước PrintOut —
+        // và WordPrintArgs cố tình FAIL chứ không in cả file khi range cụ thể mà vẫn không biết số trang).
+        return PageCount > 0
+            ? ParseRange(raw, 1, PageCount, $"File có {PageCount} trang.")
+            : ParseRange(raw, 1, int.MaxValue, "Chưa xác định được số trang của file này.");
     }
 
     /// <summary>Lọc danh sách trang theo bộ lọc lẻ/chẵn. Thuần túy, không I/O: trả mảng đã sắp xếp, không trùng.</summary>
@@ -532,6 +539,10 @@ public sealed class PrintJob
         return ParseRange(raw, 1, 10000, "Nhiều nhất 10000 trang.");
     }
 
+    /// <summary>Trần số trang được phép liệt kê tường minh — chặn "1-999999999" cấp phát mảng khổng lồ.
+    /// Cùng con số với trần của <see cref="ParsePageRange"/> (thông điệp "Nhiều nhất 10000 trang.").</summary>
+    private const int MaxExpandedPages = 10_000;
+
     private static Result<int[]> ParseRange(string spec, int minPage, int maxPage, string boundHint)
     {
         var pages = new List<int>();
@@ -545,10 +556,17 @@ public sealed class PrintJob
                     if (b.Length != 2 || !int.TryParse(b[0], out var s) || !int.TryParse(b[1], out var e))
                         return Fail(spec, boundHint);
                     if (s > e) (s, e) = (e, s);
+                    // Kiểm TRƯỚC khi duyệt: maxPage có thể là int.MaxValue khi chưa biết số trang
+                    // (mới nới 2026-11-27), nên không thể dựa vào cận trên để chặn. `p <= e` với
+                    // e = int.MaxValue còn tràn số → vòng lặp vô hạn. Trần tuyệt đối + so với cận thật.
+                    var limit = Math.Min(maxPage, MaxExpandedPages);
+                    if (e > limit || (long)e - s + 1 > MaxExpandedPages - pages.Count)
+                        return Fail(spec, boundHint);
                     for (var p = s; p <= e; p++) pages.Add(p);
                 }
                 else if (int.TryParse(part, out var single))
                 {
+                    if (pages.Count >= MaxExpandedPages) return Fail(spec, boundHint);
                     pages.Add(single);
                 }
                 else return Fail(spec, boundHint);

@@ -272,13 +272,37 @@ public sealed class OfficeComPrintEngine : IPrintEngine
             doc = app.Documents.Open(job.FilePath, ReadOnly: true, AddToRecentFiles: false);
             doc.Activate();
 
-            // Page setup: khổ giấy + chiều giấy theo cấu hình. Đổi PaperSize/Orientation làm Word
-            // PHÂN TRANG LẠI (12 trang A4 → ~20 trang A5), nên phải áp TRƯỚC khi đếm.
-            ApplyWordPaper(doc, job.Config.PaperSize, job.Config.Orientation);
+            // Số trang NGƯỜI DÙNG thấy — đếm trên tài liệu gốc, trước mọi thay đổi. Chỉ dùng để ghi log
+            // đối chiếu; con số dùng để validate page range là số SAU khi đổi khổ (bên dưới), vì đó mới
+            // là tài liệu PrintOut thật sự in.
+            var pagesAsUserSees = 0;
+            Try(() => pagesAsUserSees = (int)doc.ComputeStatistics(2));
 
-            // Số trang THẬT từ Word (wdStatisticPages=2) — SAU page setup, TRƯỚC khi resolve page range.
-            // Đếm trước khi đổi khổ → list "1..12" cho tài liệu 20 trang → 8 trang mất trong im lặng.
+            // Range cụ thể mà đếm trang hỏng (PageCount vẫn 0) → DỪNG. Không được để WordPrintArgs
+            // coi là "in cả file" — user đã chỉ định trang, in hết là in thừa (và hết giấy).
+            if (pagesAsUserSees <= 0 && PrintJob.ParsePageRange(job.Config.PageRange) is { IsSuccess: true, Value.Length: > 0 })
+            {
+                OfficeLog($"Word không đếm được số trang '{job.FileName}' nhưng có page range '{job.Config.PageRange}' → dừng");
+                return Result<bool>.Fail(new PrintError
+                {
+                    Code = ErrorCodes.InvalidPageRange,
+                    Category = PrintErrorCategory.Config,
+                    Message = $"Không đếm được số trang của \"{job.FileName}\" để áp phạm vi \"{job.Config.PageRange}\".",
+                    Hint = "Mở file bằng Word xem có hỏng/bị bảo vệ không, hoặc để trống ô trang in (in tất cả).",
+                });
+            }
+
+            // Page setup: khổ giấy + chiều giấy theo cấu hình (giữ chiều từng section nếu file trộn chiều).
+            if (ApplyWordPaper(doc, job.Config.PaperSize, job.Config.Orientation))
+                OfficeLog($"Word trộn chiều → giữ chiều từng section (không ép {job.Config.Orientation}): {job.FileName}");
+
+            // Đếm LẠI sau khi đổi khổ: Word phân trang lại (A4 → A5 nhiều trang hơn, A4 → A3 ít hơn),
+            // và PrintOut chạy trên tài liệu ĐÃ đổi. Con số này là cận thật của page range — nhờ vậy
+            // ResolvePrintPages tự từ chối "1-9" khi tài liệu chỉ còn 7 trang, thay vì gửi Word một
+            // danh sách trang vượt quá (Word báo lỗi mờ hoặc in thiếu trong im lặng).
             Try(() => { var n = (int)doc.ComputeStatistics(2); if (n > 0) job.PageCount = n; });
+            if (job.PageCount > 0 && pagesAsUserSees > 0 && job.PageCount != pagesAsUserSees)
+                OfficeLog($"Word phân trang lại sau đổi khổ '{job.FileName}': user thấy {pagesAsUserSees} trang → in theo {job.PageCount} trang");
 
             var wa = WordPrintArgs(job);
             if (!wa.IsSuccess) return Result<bool>.Fail(wa.Error!);
@@ -361,6 +385,17 @@ public sealed class OfficeComPrintEngine : IPrintEngine
         if (job.PageCount <= 0) return Result<(bool, string)>.Ok((true, string.Empty));
         if (pages.Length == job.PageCount && pages[0] == 1 && pages[^1] == job.PageCount)
             return Result<(bool, string)>.Ok((true, string.Empty));
+        // Range cụ thể mà vẫn KHÔNG biết số trang → không thể biết đó là "in cả file" hay "1-3";
+        // in hết là in sai im lặng. Đây là chốt chặn cuối: dialog đã cho nhập (chưa biết PageCount),
+        // engine phải đếm xong trước khi tới đây.
+        if (!pages.Any())
+            return Result<(bool, string)>.Fail(new PrintError
+            {
+                Code = ErrorCodes.InvalidPageRange,
+                Category = PrintErrorCategory.Config,
+                Message = $"Không xác định được trang cần in của \"{job.FileName}\" (chưa biết số trang).",
+                Hint = "Để trống/\"Tất cả trang\" rồi in lại, hoặc kiểm tra file có mở được bằng Word.",
+            });
         // Range lẻ/chẵn hoặc "1-2,5" → phải liệt kê tường minh (Word nhận "1,3,5").
         return Result<(bool, string)>.Ok((false, string.Join(",", pages)));
     }
@@ -404,12 +439,38 @@ public sealed class OfficeComPrintEngine : IPrintEngine
         return new WordPaperPlan(null, wPt, hPt);
     }
 
+    /// <summary>Word trả hằng này cho PageSetup.Orientation/PaperSize khi các section KHÁC nhau
+    /// (wdUndefined). Đo trên file thật 2026-11-27: tài liệu 2 section (3 trang dọc + 8 trang ngang)
+    /// → Orientation=9999999. Đọc thẳng số này vì PropertyGet luôn trả wdUndefined ở cấp tài liệu
+    /// cho tài liệu trộn chiều (không dùng được để phân biệt "không set" với "hỗn hợp").</summary>
+    internal const int WdUndefined = 9999999;
+
+    /// <summary>Tài liệu có section khác chiều nhau không. Ép <c>doc.PageSetup.Orientation</c> lên tài
+    /// liệu như vậy sẽ đổi chiều của MỌI section → Word phân trang lại (10 → 8 trang) và trang ngang bị
+    /// co vào tờ dọc. Ngược lại, ép chiều ở từng section thì mất tính "trộn". Cả hai đều sai: giữ nguyên.
+    /// Đọc qua PageSetup cấp tài liệu (một lần gọi COM); lỗi đọc → false (coi như đồng nhất, hành vi cũ).
+    /// </summary>
+    internal static bool WordDocumentHasMixedOrientation(dynamic doc)
+    {
+        try
+        {
+            var o = (int)doc.PageSetup.Orientation;
+            return o != 0 && o != 1;   // 0 = wdOrientPortrait, 1 = wdOrientLandscape
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>Đặt khổ + chiều cho Word. Khổ có thành viên WdPaperSize → đặt mã; khổ Word không có
     /// mã nhưng đặt được bằng kích thước (A6, phong bì) → PageWidth/PageHeight, Word tự chuyển
     /// sang wdPaperCustom; khổ quá lớn (A0/A1/A2) → giữ nguyên (xem PlanWordPaper).
     /// Chiều giấy đặt trong Try RIÊNG: khổ lỗi không được kéo theo chiều giấy của user.
+    /// Tài liệu TRỘN CHIỀU: bỏ qua ép chiều (xem <see cref="WordDocumentHasMixedOrientation"/>).
+    /// Trả true = ĐÃ bỏ ép chiều vì tài liệu trộn chiều (caller ghi log kèm tên file).
     /// internal để test gọi ĐÚNG đường production (chép lại thân hàm vào test thì test xanh dù hàm hỏng).</summary>
-    internal static void ApplyWordPaper(dynamic doc, string paperSize, PrintOrientation orientation)
+    internal static bool ApplyWordPaper(dynamic doc, string paperSize, PrintOrientation orientation)
     {
         var plan = PlanWordPaper(paperSize);
         if (plan.Code is { } wdCode)
@@ -422,11 +483,18 @@ public sealed class OfficeComPrintEngine : IPrintEngine
             Try(() => doc.PageSetup.PageHeight = plan.HeightPt!.Value);
         }
 
+        // Ép chiều lên tài liệu trộn chiều sẽ đổi chiều MỌI section → Word phân trang lại (đo
+        // 2026-11-27: 10 trang → 8) và trang ngang bị co vào tờ dọc ⇒ sai cả số trang lẫn tờ in.
+        var mixedOrientation = WordDocumentHasMixedOrientation(doc);
+        var skipped = mixedOrientation && orientation is PrintOrientation.Portrait or PrintOrientation.Landscape;
+        if (skipped) return true;
+
         // AsDocument/AsPrinter: không ép chiều — giữ chiều trong file hoặc driver quyết
         if (orientation == PrintOrientation.Portrait)
             Try(() => doc.PageSetup.Orientation = 0); // wdOrientPortrait
         else if (orientation == PrintOrientation.Landscape)
             Try(() => doc.PageSetup.Orientation = 1); // wdOrientLandscape
+        return false;
     }
 
     // ============ Excel ============
