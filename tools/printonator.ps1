@@ -228,7 +228,13 @@ function Show-Printers([object]$data) {
         $v     = if ($p.virtual)   { '(máy ảo)' } else { '' }
         Write-Output ("{0}. {1}  [{2}] {3}" -f $i, $p.name, $state, $v)
         if ($p.paper) { Write-Output ("   Khổ giấy: {0}" -f ($p.paper -join ', ')) }
-        Write-Output ("   Duplex: {0} | Màu: {1}" -f $(if ($p.duplex) { 'có' } else { 'không' }), $(if ($p.color) { 'có' } else { 'không' }))
+        # duplex/color là bool cũ (gộp "không hỗ trợ" với "chưa đọc được"); duplexSupport/colorSupport
+        # mới cho biết đúng 3 trạng thái — hiện "chưa rõ" thay vì nói dối là "không".
+        $dl = if ($p.duplexSupport) { $p.duplexSupport } elseif ($p.duplex) { 'supported' } else { 'notSupported' }
+        $cl = if ($p.colorSupport)  { $p.colorSupport }  elseif ($p.color)  { 'supported' } else { 'notSupported' }
+        $dv = switch ($dl) { 'supported' { 'có' } 'unknown' { 'chưa rõ' } default { 'không' } }
+        $cv = switch ($cl) { 'supported' { 'có' } 'unknown' { 'chưa rõ' } default { 'không' } }
+        Write-Output ("   Duplex: {0} | Màu: {1}" -f $dv, $cv)
         if ($p.trays) { Write-Output ("   Khay giấy: {0}" -f ($p.trays -join ', ')) }
         Write-Output ''
     }

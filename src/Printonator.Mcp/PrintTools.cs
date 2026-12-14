@@ -618,7 +618,12 @@ public static class PrintTools
 
     /// <summary>Một máy in → payload MCP. `paper` đi qua SupportedFromPrinter để CHỈ quảng cáo khổ
     /// print_files đặt được — quảng cáo tên riêng của driver là hứa điều app không làm được.
-    /// internal để test khoá đúng dòng này (regression: revert về p.SupportedPaperSizes sẽ đỏ).</summary>
+    /// internal để test khoá đúng dòng này (regression: revert về p.SupportedPaperSizes sẽ đỏ).
+    ///
+    /// `duplex`/`color` giữ kiểu bool cho client cũ (bỏ đi là vỡ schema đang chạy). Chúng gộp
+    /// "driver báo KHÔNG" với "chưa đọc được" thành false — nên thêm `duplexSupport`/`colorSupport`
+    /// dạng chuỗi ("supported"/"notSupported"/"unknown") để AI phân biệt được. Giữ cả hai tới khi
+    /// có quyết định bỏ trường bool.</summary>
     internal static Dictionary<string, object?> PrinterDto(PrinterInfo p) => new()
     {
         ["name"] = p.Name,
@@ -628,7 +633,18 @@ public static class PrintTools
         ["paper"] = PaperCatalog.SupportedFromPrinter(p.SupportedPaperSizes),
         ["duplex"] = p.SupportsDuplex,
         ["color"] = p.SupportsColor,
+        ["duplexSupport"] = CapabilityText(p.DuplexSupport),
+        ["colorSupport"] = CapabilityText(p.ColorSupport),
         ["trays"] = p.TrayInfo,
+    };
+
+    /// <summary>Tên trạng thái khả năng cho payload — camelCase để JSON ổn định, không phụ thuộc
+    /// tên enum C# (đổi enum không làm vỡ client).</summary>
+    internal static string CapabilityText(CapabilitySupport s) => s switch
+    {
+        CapabilitySupport.Supported => "supported",
+        CapabilitySupport.NotSupported => "notSupported",
+        _ => "unknown",
     };
 
     /// <summary>Lỗi khổ giấy dùng chung cho print_files và pick_printer — một luật, một thông điệp.</summary>
