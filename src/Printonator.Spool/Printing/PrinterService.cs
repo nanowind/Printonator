@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Printing;
 using Printonator.Core.Models;
 
@@ -150,27 +151,37 @@ public sealed class PrinterService
             // Phần tử Unknown = driver báo 1 option lạ (private/non-standard) → cũng là "CHƯA ĐỌC ĐƯỢC",
             // KHÔNG phải "không hỗ trợ": driver màu bằng option riêng trả đúng { OutputColor.Unknown } thôi.
             // ĐỪNG "dọn gọn" nhánh này đi — bỏ nó là UI ẩn nhầm option của máy in thật sự hỗ trợ.
-            DuplexSupport = caps.DuplexingCapability is not { Count: > 0 }
-                ? CapabilitySupport.Unknown
-                : caps.DuplexingCapability.Contains(Duplexing.TwoSidedLongEdge)
-                  || caps.DuplexingCapability.Contains(Duplexing.TwoSidedShortEdge)
-                    ? CapabilitySupport.Supported
-                    : caps.DuplexingCapability.Contains(Duplexing.Unknown)
-                        ? CapabilitySupport.Unknown
-                        : CapabilitySupport.NotSupported,
-            ColorSupport = caps.OutputColorCapability is not { Count: > 0 }
-                ? CapabilitySupport.Unknown
-                : caps.OutputColorCapability.Contains(OutputColor.Color)
-                    ? CapabilitySupport.Supported
-                    : caps.OutputColorCapability.Contains(OutputColor.Unknown)
-                        ? CapabilitySupport.Unknown
-                        : CapabilitySupport.NotSupported,
+            DuplexSupport = MapDuplexSupport(caps.DuplexingCapability),
+            ColorSupport = MapColorSupport(caps.OutputColorCapability),
             SupportedPaperSizes = PaperNames(caps.PageMediaSizeCapability),
             TrayInfo = trays.Length == 0 ? null : string.Join(", ", trays),
             Trays = trays,
             IsVirtual = isVirtual,
         };
     }
+
+    /// <summary>Ánh xạ khả năng 2 mặt của driver sang 3 trạng thái UI. Tách khỏi <see cref="Describe"/>
+    /// để test được không cần máy in thật: thứ tự nhánh là THỨ TỰ NGHĨA — rỗng hoặc có Unknown phải ra
+    /// Unknown, không được rơi vào NotSupported (UI sẽ ẩn nhầm option của máy in hỗ trợ), nên không
+    /// "dọn gọn" thành một biểu thức Contains.</summary>
+    internal static CapabilitySupport MapDuplexSupport(ReadOnlyCollection<Duplexing>? caps)
+        => caps is not { Count: > 0 }
+            ? CapabilitySupport.Unknown
+            : caps.Contains(Duplexing.TwoSidedLongEdge) || caps.Contains(Duplexing.TwoSidedShortEdge)
+                ? CapabilitySupport.Supported
+                : caps.Contains(Duplexing.Unknown)
+                    ? CapabilitySupport.Unknown
+                    : CapabilitySupport.NotSupported;
+
+    /// <summary>Như <see cref="MapDuplexSupport"/> nhưng cho màu — cùng lý do thứ tự nhánh.</summary>
+    internal static CapabilitySupport MapColorSupport(ReadOnlyCollection<OutputColor>? caps)
+        => caps is not { Count: > 0 }
+            ? CapabilitySupport.Unknown
+            : caps.Contains(OutputColor.Color)
+                ? CapabilitySupport.Supported
+                : caps.Contains(OutputColor.Unknown)
+                    ? CapabilitySupport.Unknown
+                    : CapabilitySupport.NotSupported;
 
     /// <summary>Mở 1 máy in FRESH trên worker thread (đúng thread affinity của System.Printing) + describe.
     /// KHÔNG bao giờ ném — thread watchdog bị bỏ rơi sau timeout không được fault (tránh unobserved
