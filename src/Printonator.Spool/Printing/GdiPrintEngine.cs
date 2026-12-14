@@ -60,6 +60,32 @@ public sealed class GdiPrintEngine : IPrintEngine
         return attrs;
     }
 
+    /// <summary>Số job spooler (1 job = 1 StartDoc/EndDoc) + kiểu gom cho lần in N bản.
+    /// Driver GHÉP các trang LIÊN TIẾP trong CÙNG một job thành 2 mặt của 1 tờ khi bật duplex —
+    /// nhồi nhiều bản vào 1 job thì RANH GIỚI BẢN thành ranh giới TỜ: PDF 3 trang × 2 bản in ra
+    /// (1,2)(3,1)(2,3) thay vì (1,2)(3,trống)(1,2)(3,trống); PDF 1 trang × 2 bản ra 1 tờ 2 mặt
+    /// cùng trang. Vì vậy duplex + copies &gt; 1 → mỗi bản một job riêng và ByPages phải nhường
+    /// ByDocuments. AsPrinter = đọc DEVMODE thật của driver (<paramref name="driver"/>).
+    /// ByPages + duplex + copies chịu lùi về ByDocuments: "theo trang" đúng nghĩa phải 1 job/TRANG
+    /// (N trang × M bản job) — quá nhiều job cho một tính năng hiếm, không đáng.</summary>
+    internal static (int Jobs, bool ByPages) CopyJobPlan(int copies, PrintDuplexMode mode, Duplex driver, bool wantsByPages)
+    {
+        copies = Math.Max(copies, 1);
+        var duplexOn = mode switch
+        {
+            PrintDuplexMode.Simplex => false,
+            PrintDuplexMode.LongEdge or PrintDuplexMode.ShortEdge => true,
+            _ => driver is Duplex.Vertical or Duplex.Horizontal, // AsPrinter: theo DEVMODE driver
+        };
+        var perCopy = duplexOn && copies > 1;
+        return (perCopy ? copies : 1, perCopy ? false : wantsByPages);
+    }
+
+    /// <summary>Số trang mỗi PrintDocument tiêu thụ: tách job (jobs>1) = đúng 1 bộ ảnh/job; 1 job = ảnh × bản.
+    /// Hàm thuần để test không cần máy in — đây chính là dòng từng gây lỗi 2 mặt (trước đây luôn nhân copies).</summary>
+    internal static int TotalPages(int jobs, int imageCount, int copies) =>
+        jobs > 1 ? imageCount : imageCount * Math.Max(copies, 1);
+
     /// <summary>Deadline cho PrintDocument.Print() (blocking, không nhận token) — driver máy in
     /// treo (spooler treo) không được kẹt job "Converting mãi". Hết giờ → trả EngineTimeout, drain thoát.
     /// Driver máy in vật lý chậm với file lớn (3-5s/trang cho ảnh 300dpi) — đặt 600s đủ cho ~100 trang.</summary>
@@ -158,11 +184,18 @@ public sealed class GdiPrintEngine : IPrintEngine
         // Đếm số trang PDF TRƯỚC — ResolveSelectedPages cần PageCount để lọc range/parity đúng.
         // Dùng PdfPageCountReliableAsync: Windows.Data.Pdf đếm THIẾU trang với PDF linearized/tạo
         // từ Word/Excel (bug v0.2.4: file 3 trang in ra 1 trang) → fallback parser "/Type /Page".
+        // Pre-flight của lô (PrintBatchOrchestrator) đã điền PageCount cho phần lớn file → nhánh đếm
+        // bị bỏ qua. Vẫn log ra để mọi file trong 1 lô có cùng dạng dòng log (thiếu dòng này từng làm
+        // "file 2 không được xử lý" trông như sự thật, trong khi nó chỉ là đường đếm khác).
         if (job.PageCount <= 0)
         {
             var n = await WindowsPdfRasterizer.PdfPageCountReliableAsync(job.FilePath, ct);
             GdiLog($"GdiPrintEngine: PdfPageCount='{job.FileName}' → {n}");
             if (n > 0) job.PageCount = n;
+        }
+        else
+        {
+            GdiLog($"GdiPrintEngine: PdfPageCount='{job.FileName}' = {job.PageCount} (đã đếm ở pre-flight)");
         }
         GdiLog($"GdiPrintEngine: PageCount={job.PageCount} range='{job.Config.PageRange}' parity={job.Config.Parity}");
 
@@ -437,14 +470,16 @@ public sealed class GdiPrintEngine : IPrintEngine
     {
         try
         {
+            using var pd = new PrintDocument();
+            pd.PrinterSettings.PrinterName = printer;
+
             // Ép xám lúc vẽ — instance RIÊNG cho lần in này, Dispose khi thoát (kể cả lỗi): GDI+
             // ImageAttributes KHÔNG thread-safe, còn thread in bị bỏ rơi lúc timeout/cancel vẫn đang vẽ.
             // ponytail: chỉ phủ đường GDI/raster này (PDF và PDF→PDF export); Office/LibreOffice/shell
             // đã ép qua DEVMODE lease riêng.
-            using var gray = job.Config.ColorMode == PrintColorMode.Grayscale ? CreateGrayscaleAttributes() : null;
-
-            using var pd = new PrintDocument();
-            pd.PrinterSettings.PrinterName = printer;
+            using var attrs = job.Config.ColorMode == PrintColorMode.Grayscale
+                ? CreateGrayscaleAttributes()
+                : null;
 
             if (!pd.PrinterSettings.IsValid)
                 return Result<bool>.Fail(new PrintError
@@ -568,7 +603,7 @@ public sealed class GdiPrintEngine : IPrintEngine
             }
 
             // ===== Màu (ép đen trắng / ép màu) — driver quyết khi AsPrinter/AsDocument =====
-            // Đảm bảo XÁM thật = ép màu ở DRAW TIME (gray bên dưới). Cờ driver dưới đây chỉ là
+            // Đảm bảo XÁM thật = ép màu ở DRAW TIME (attrs bên dưới). Cờ driver dưới đây chỉ là
             // HỖ TRỢ: .NET chỉ chuyển nó thành dmColor khi driver khai DM_COLOR, nhiều driver bỏ qua.
             if (job.Config.ColorMode == PrintColorMode.Grayscale)
                 pd.PrinterSettings.DefaultPageSettings.Color = false;
@@ -580,8 +615,20 @@ public sealed class GdiPrintEngine : IPrintEngine
             var copies = Math.Max(job.Config.Copies, 1);
             // Collation: ByPages = gom theo TRANG (1,1,1 rồi 2,2,2...) — ByDocuments/AsPrinter = gom từng bộ (1,2,3).
             // N-up: 1 tờ chứa nUp trang KHÁC nhau → "theo trang" vô nghĩa, giữ theo tài liệu.
-            var byPages = job.Config.Collation == PrintCollation.ByPages && nUp == 1;
-            var totalPages = images.Count * copies;
+            var byPagesWanted = job.Config.Collation == PrintCollation.ByPages && nUp == 1;
+            // Duplex hiệu lực: duplex + N bản → MỖI BẢN MỘT JOB (xem CopyJobPlan). Driver ghép trang
+            // liên tiếp trong 1 job thành 2 mặt 1 tờ nên chỉ tách job mới giữ được ranh giới bản.
+            // Đọc Duplex của driver lỗi → coi như simplex (không tách, giữ hành vi cũ).
+            var driverDuplex = Duplex.Simplex;
+            try { driverDuplex = pd.PrinterSettings.Duplex; }
+            catch (Exception ex) { GdiLog($"GdiPrintEngine: đọc Duplex driver lỗi → coi như simplex: {ex.Message}"); }
+            var (jobs, byPages) = CopyJobPlan(copies, job.Config.DuplexMode, driverDuplex, byPagesWanted);
+            var perCopy = jobs > 1;
+            GdiLog($"GdiPrintEngine: '{job.FileName}' copies={copies} collation={job.Config.Collation} duplexConfig={job.Config.DuplexMode} duplexDriver={driverDuplex} → jobs={jobs} byPages={byPages} printer='{printer}' images={images.Count} nUp={nUp}");
+            if (byPagesWanted && !byPages && perCopy)
+                GdiLog($"GdiPrintEngine: collation ByPages lùi về ByDocuments — duplex + {copies} bản cần mỗi bản một job (driver ghép trang liên tiếp thành 2 mặt 1 tờ)");
+            // jobs>1: mỗi job in images.Count trang; jobs==1: bơm images.Count × copies trang.
+            var totalPages = TotalPages(jobs, images.Count, copies);
             var pumped = 0;
             var anyPageFailed = false;
 
@@ -589,7 +636,7 @@ public sealed class GdiPrintEngine : IPrintEngine
             // preview (PaperCatalog.NUpGrid) để hai bên không lệch nhau như trước.
             var (nUpCols, nUpRows) = PaperCatalog.NUpGrid(nUp);
 
-            // Ép xám ngay lúc vẽ (null = giữ nguyên màu) — `gray` tạo 1 lần cho cả file in này ở đầu method.
+            // Ép xám/gamma ngay lúc vẽ (null = giữ nguyên màu) — `attrs` tạo 1 lần cho cả file in này ở đầu method.
             pd.PrintPage += (_, e) =>
             {
                 ct.ThrowIfCancellationRequested();
@@ -662,7 +709,7 @@ public sealed class GdiPrintEngine : IPrintEngine
                                 var dh = (float)(bmp.Height * scale);
                                 var dx = cell.X + (cell.Width - dw) / 2;
                                 var dy = cell.Y + (cell.Height - dh) / 2;
-                                if (gray is null)
+                                if (attrs is null)
                                 {
                                     e.Graphics.DrawImage(bmp, dx, dy, dw, dh);
                                 }
@@ -671,7 +718,7 @@ public sealed class GdiPrintEngine : IPrintEngine
                                     // Cùng toạ độ float như nhánh trên (RectF để không làm tròn số lẻ).
                                     e.Graphics.DrawImage(bmp,
                                         new[] { new PointF(dx, dy), new PointF(dx + dw, dy), new PointF(dx, dy + dh) },
-                                        new RectangleF(0f, 0f, bmp.Width, bmp.Height), GraphicsUnit.Pixel, gray);
+                                        new RectangleF(0f, 0f, bmp.Width, bmp.Height), GraphicsUnit.Pixel, attrs);
                                 }
                             }
                             else
@@ -684,7 +731,7 @@ public sealed class GdiPrintEngine : IPrintEngine
                                 var dh = (float)(bmp.Height * scale);
                                 var dx = safe + (areaW - dw) / 2;
                                 var dy = safe + (areaH - dh) / 2;
-                                if (gray is null)
+                                if (attrs is null)
                                 {
                                     e.Graphics.DrawImage(bmp, dx, dy, dw, dh);
                                 }
@@ -692,7 +739,7 @@ public sealed class GdiPrintEngine : IPrintEngine
                                 {
                                     e.Graphics.DrawImage(bmp,
                                         new[] { new PointF(dx, dy), new PointF(dx + dw, dy), new PointF(dx, dy + dh) },
-                                        new RectangleF(0f, 0f, bmp.Width, bmp.Height), GraphicsUnit.Pixel, gray);
+                                        new RectangleF(0f, 0f, bmp.Width, bmp.Height), GraphicsUnit.Pixel, attrs);
                                 }
                             }
                         }
@@ -709,7 +756,45 @@ public sealed class GdiPrintEngine : IPrintEngine
             };
 
             pd.PrintController = new StandardPrintController(); // không popup "Đang in..." chờ user
-            pd.Print();
+            // Duplex + N bản: mỗi bản một job riêng — PrintDocument dùng lại (paper/orientation/
+            // duplex/attrs đã set 1 lần), chỉ reset bộ đếm trang mỗi vòng.
+            var sent = 0;
+            // Tổng trang đã đẩy vào spooler. Print() ném lỗi SAU khi driver đã nhận vài trang vẫn
+            // để lại giấy trong hàng đợi → phải biết để không ký duyệt in lại cả file.
+            var pagesSent = 0;
+            try
+            {
+                for (var c = 0; c < jobs; c++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    pumped = 0;
+                    anyPageFailed = false;
+                    if (perCopy) pd.DocumentName = $"{job.FileName} (bản {c + 1}/{copies})";
+                    pd.Print();
+                    sent++;
+                    pagesSent += pumped;
+                    if (anyPageFailed) break;
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (sent > 0 || pagesSent + pumped > 0)
+            {
+                // Đã gửi ít nhất 1 bản (hoặc driver đã nhận trang trước khi ném lỗi) → EngineFailed
+                // nằm trong stop-list của PrintQueue: engine fallback KHÔNG in lại cả file (tránh
+                // nhân bản giấy đã ra máy in). Bản 1 lỗi mà CHƯA đẩy được trang nào thì rơi xuống
+                // catch ngoài (SpoolerFailed, không chặn fallback) — máy in chết hẳn thì engine khác
+                // còn cứu được.
+                return Result<bool>.Fail(new PrintError
+                {
+                    Code = ErrorCodes.EngineFailed,
+                    Category = PrintErrorCategory.Printer,
+                    Message = sent > 0
+                        ? $"In {job.FileName} lỗi ở bản {sent + 1}/{copies} (đã gửi {sent} bản)."
+                        : $"In {job.FileName} lỗi giữa chừng — driver đã nhận {pagesSent + pumped} trang, đừng in lại cả file.",
+                    Hint = "Kiểm tra hàng đợi máy in (devices and printers); nếu đã có giấy ra thì đừng in lại cả file.",
+                    Detail = ex.ToString(),
+                });
+            }
 
             // In xong nhưng chưa bơm được ảnh nào (page trống/có lỗi ở trang đầu) → báo lỗi rõ.
             if (anyPageFailed)
@@ -717,7 +802,10 @@ public sealed class GdiPrintEngine : IPrintEngine
                 {
                     Code = ErrorCodes.FileCorrupted,
                     Category = PrintErrorCategory.App,
-                    Message = $"Một số trang của {job.FileName} không in được (ảnh hỏng).",
+                    Message = sent >= 1
+                        ? $"Một số trang của {job.FileName} không in được (đã gửi {sent} bản)"
+                          + (sent < jobs ? ", các bản còn lại chưa in." : ".")
+                        : $"Một số trang của {job.FileName} không in được (ảnh hỏng).",
                     Hint = "File PDF có thể bị hỏng hoặc bị mật khẩu. Thử mở trong Edge/Adobe xem được không.",
                 });
 

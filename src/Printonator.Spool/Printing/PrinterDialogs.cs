@@ -412,16 +412,20 @@ public static class PrinterDialogs
                 wroteColor = true;
             }
 
-            // CỔNG CHẶN (khác color): theo MS DeviceCapabilities(DC_FIELDS), dmFields là lời khai của driver
-            // về các thành viên DEVMODE nó hỗ trợ; driver không khai DM_PRINTQUALITY thì ghi vào là vô nghĩa
-            // (và .NET cũng không ghi). Bỏ qua + ghi log, KHÔNG làm hỏng job — chất lượng in là tối ưu.
-            // CỔNG CHẶN 2: dmPrintQuality hai nghĩa — ÂM là DMRES_* (enum), DƯƠNG là DPI thật (1200, 600...).
-            // Driver đang giữ DPI/thang thật thì ghi -3 vào là âm thầm hạ độ phân giải của user, và vì
-            // SetPrinter ảnh hưởng MỌI app trong lúc lease sống nên cả máy in bị hạ theo. Chỉ ghi khi giá trị
-            // ĐANG LƯU đã là enum (âm); dương/0 = driver tự quản thang chất lượng → bỏ qua + log.
+            // KHÔNG gate màu/2 mặt/khổ/chiều theo dmFields ĐÃ LƯU (quyết định 2026-12-11, có trích MS):
+            // `dmFields` là mask "thành viên đang dùng trong CHÍNH buffer này" do bên gọi tự bật, không
+            // phải danh sách capability của driver (cái đó là DeviceCapabilities(DC_FIELDS/DC_DUPLEX/
+            // DC_COLORDEVICE)). Set member + OR bit là bước 4 chuẩn của quy trình DocumentProperties;
+            // tài liệu không hề nói đây là UB, chỉ nói driver/spooler merge + "makes repairs". Gate theo
+            // bit snapshot còn tắt im lặng tuỳ chọn của user trên driver có dmFields = 0.
+            //
+            // Chất lượng in là ngoại lệ, nhưng lý do là HAI NGHĨA của dmPrintQuality, không phải "driver
+            // không khai cờ": ÂM là DMRES_* (enum), DƯƠNG là DPI thật (1200, 600...). Driver đang giữ
+            // DPI/thang thật thì ghi -3 vào là âm thầm hạ độ phân giải của user, và vì SetPrinter ảnh
+            // hưởng MỌI app trong lúc lease sống nên cả máy in bị hạ theo ⇒ chỉ ghi khi giá trị ĐANG LƯU
+            // là enum (âm); dương/0 = driver tự quản thang → bỏ qua + log.
             // ponytail: vẫn chỉ thô 4 nấc DMRES_* và nhiều driver giữ thang chất lượng thật ở chỗ khác
             // (driver data riêng / ICM), nên trên vài máy đây là no-op — dòng log là chẩn đoán.
-            // Cái TRẦN mới: driver lưu DPI thì ta KHÔNG đặt được chất lượng nữa (bỏ qua, giữ nguyên driver).
             // Đường nâng cấp: đọc DeviceCapabilities(DC_ENUMRESOLUTIONS), chọn DPI thật gần nhất rồi mới ghi.
             if (wantQuality)
             {
@@ -645,11 +649,12 @@ public static class PrinterDialogs
                 return FailPrinterDefaults($"Bảng cài đặt của \"{printerName}\" quá ngắn (không đủ ô cài đặt in).",
                     "Cập nhật driver máy in — bản cũ không hỗ trợ các cài đặt này.");
 
-            // dmFields = trường driver KHAI là có hiệu lực — mirror của ApplyDevMode (driver không khai
-            // DM_COLOR thì dmColor còn lại chỉ là rác, đọc lên sẽ hiện "Màu" cho khả năng driver phủ nhận).
-            // dmFields == 0 KHÔNG phải "driver tin hết mọi trường" mà là "driver không khai gì": dmColor/
-            // dmPaperWidth/dmPaperLength khi đó là byte chưa khởi tạo, đọc lên có thể ra "A4" hay "Letter"
-            // từ rác. Không đọc được trường nào → trả cài đặt trung tính (theo máy in / theo tài liệu).
+            // Cờ dmFields gate ĐƯỜNG ĐỌC (không gate đường ghi): ở đây dmFields là lời khai của bản
+            // DEVMODE ĐÃ LƯU, nên trường không được khai có thể chỉ là byte chưa khởi tạo — đọc lên sẽ
+            // hiện "Màu"/"A4" mà driver không hề nhận. (Đường ghi thì phải tự BẬT bit — xem ApplyDevMode.)
+            // dmFields == 0 = "driver không khai gì", không phải "tin hết mọi trường": dmColor/dmPaperWidth/
+            // dmPaperLength khi đó là rác. Không đọc được trường nào → trả cài đặt trung tính (theo máy in /
+            // theo tài liệu).
             var fields = Marshal.ReadInt32(devMode, DmFieldsOffset);
             if (fields == 0)
                 return Result<PrinterDefaults?>.Ok(new PrinterDefaults(
