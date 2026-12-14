@@ -76,12 +76,24 @@ public class OfficeRealExcelPaperTests
         });
 
     /// <summary>
+    /// Chạy body trên một workbook Excel thật; lỗi COM (khởi động/chờ Excel lần đầu) thì làm lại
+    /// MỘT lần với instance mới. Đo được: 3/4 test fail ở lượt chạy ĐẦU tiên sau khi máy rảnh lâu
+    /// ("Unable to set PaperSize", đọc lại ra A4) rồi pass ngay khi chạy lại — đúng dấu hiệu Excel
+    /// COM chưa sẵn sàng, không phải code sai. CHỈ retry COMException: assert fail phải nổi lên.
+    /// </summary>
+    private static void RunOnWorkbook(Action<dynamic> body)
+    {
+        try { RunOnce(body); }
+        catch (COMException) { RunOnce(body); }
+    }
+
+    /// <summary>
     /// Tạo Excel ẩn + một workbook thật trên đĩa, chạy body trên sheet đầu, rồi dọn NGƯỢC thứ tự,
     /// mỗi bước một try riêng (Close ném RPC_E_CALL_REJECTED không được nuốt mất Quit).
     /// KHÔNG có early-return: mọi điều kiện thiếu đã do <see cref="OfficeExcelFactAttribute"/> lo
     /// — early-return trong body từng làm 4 test xanh rỗng trước đây.
     /// </summary>
-    private static void RunOnWorkbook(Action<dynamic> body)
+    private static void RunOnce(Action<dynamic> body)
     {
         var dir = Path.Combine(Path.GetTempPath(), "printonator-excel-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -96,6 +108,12 @@ public class OfficeRealExcelPaperTests
             dynamic x = app!;
             x.Visible = false;
             x.DisplayAlerts = false;
+
+            // Excel chọn khổ theo MÁY IN ĐANG CHỌN của CHÍNH instance này. Máy mặc định của user
+            // có thể offline/PendingDeletion (LBP226/LBP242) hoặc đang bị app đổi tạm khi in →
+            // PageSetup.PaperSize ném COMException NGẪU NHIÊN (đã thấy: 1 lần fail rồi 8 lần pass
+            // cùng code). Ghim máy ảo PDF trên instance test — không đụng máy in mặc định Windows.
+            PinPdfPrinter(x);
 
             // Mỗi RCW trung gian phải giữ trong BIẾN và nhả tường minh: `x.Workbooks.Add()` tạo RCW
             // cho collection, `Workbooks.Open` tạo RCW cho workbook, `Worksheets[1]` tạo RCW cho sheet.
@@ -148,5 +166,19 @@ public class OfficeRealExcelPaperTests
             RealOfficeCom.Release(app);
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
+    }
+
+    /// <summary>Ghim ActivePrinter của instance Excel test về máy ảo PDF. Best-effort: Office từ chối
+    /// (máy WSD, port lạ) thì bỏ qua — assert vẫn báo đúng giá trị Excel trả về.</summary>
+    private static void PinPdfPrinter(dynamic app)
+    {
+        try
+        {
+            var port = OfficeComPrintEngine.ResolvePort(RealOfficeCom.PdfPrinter);
+            app.ActivePrinter = port is null
+                ? RealOfficeCom.PdfPrinter
+                : $"{RealOfficeCom.PdfPrinter} on {port}:";
+        }
+        catch { /* không ghim được → giữ máy in hiện tại */ }
     }
 }

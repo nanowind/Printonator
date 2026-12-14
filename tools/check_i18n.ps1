@@ -1,4 +1,4 @@
-<#
+﻿<#
     tools/check_i18n.ps1 - Translation consistency gate (anti AI-slop).
     Checks the Printonator Strings.json catalog:
       1. Key-set parity across the 5 languages (vi/en/zh/ru/ja)

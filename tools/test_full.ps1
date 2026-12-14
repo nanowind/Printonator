@@ -12,8 +12,9 @@
 # → luôn chạy `dotnet build` trước rồi `dotnet test --no-build`.
 #
 # Log: GHI ĐÈ mỗi lần chạy (header ghi rõ lệnh + thời gian + working dir).
-# Cleanup (finally + trap): kill CHỈ các process thuộc test/app này (testhost, vstest.console,
-# Printonator.UI) — TUYỆT ĐỐI KHÔNG đụng chrome/msedge/trình duyệt của user.
+# Cleanup (finally + trap): kill CHỈ các process do test/app này spawn (testhost, vstest.console,
+# Printonator.UI) — TRỪ một `Printonator.UI` đã chạy từ trước khi script bắt đầu (app của user).
+# TUYỆT ĐỐI KHÔNG đụng chrome/msedge/trình duyệt của user.
 
 param(
     [switch]$SkipBuild,
@@ -46,22 +47,33 @@ Log:  $logFile  (ghi đè mỗi lần chạy)
 Set-Content -Path $logFile -Value $header -Encoding utf8
 Write-Output $header
 
-# ===== Cleanup: đóng MỌI process do test spawn (không đụng browser của user) =====
+# ===== Cleanup: đóng process do TEST spawn (không đụng app của user) =====
+# CHỈ `Printonator.UI` mới là thứ user tự mở → chụp PID của nó TRƯỚC khi test chạy và giữ lại.
+# Các tên dotnet-test (testhost/vstest.console) KHÔNG snapshot: testhost sót từ lần chạy hỏng
+# phải bị dọn mỗi lần, không thì nó khoá file build của lần sau.
+$script:sweepNames = @('testhost', 'testhost.x86', 'testhost64', 'vstest.console', 'Printonator.UI')
+$script:preexistingIds = @{}
+foreach ($p in @(Get-Process -Name 'Printonator.UI' -ErrorAction SilentlyContinue)) {
+    $script:preexistingIds[$p.Id] = $true
+}
+
 function Cleanup-Processes {
     if ($script:cleaned) { return }
     $script:cleaned = $true
     # Chỉ tên process thuộc hệ sinh thái dotnet test + app này; testhost.x86/testhost64 là
     # biến thể cùng họ (dotnet test) — KHÔNG có name nào là chrome/msedge/browser của user.
-    $names = @('testhost', 'testhost.x86', 'testhost64', 'vstest.console', 'Printonator.UI')
-    $killed = @()
-    foreach ($name in $names) {
+    $killed = @(); $kept = @()
+    foreach ($name in $script:sweepNames) {
         foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            if ($script:preexistingIds.ContainsKey($p.Id)) { $kept += "$name($($p.Id))"; continue }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             $killed += "$name($($p.Id))"
         }
     }
     $msg = if ($killed.Count -gt 0) { "cleaned: killed $($killed -join ', ')" }
+           elseif ($kept.Count -gt 0) { "cleaned: kept (process của user) $($kept -join ', ')" }
            else                     { 'cleaned: no leftover testhost/vstest.console/Printonator.UI' }
+    if ($killed.Count -gt 0 -and $kept.Count -gt 0) { $msg += "  (giữ process của user: $($kept -join ', '))" }
     $msg | Tee-Object -FilePath $logFile -Append
 }
 
@@ -123,6 +135,11 @@ try {
     # switch, để biến còn sót từ shell cha KHÔNG bật test desktop ngoài ý muốn.
     if ($IncludeDesktopUi) { $env:PRINTONATOR_UI_TESTS = '1' }
     else { Remove-Item Env:PRINTONATOR_UI_TESTS -ErrorAction SilentlyContinue }
+    # Test FlaUI cũng giết Printonator.UI theo tên (MainWindowTests.Launch) — truyền PID app
+    # user có từ trước để nó bỏ qua, nếu không app user vẫn chết khi bật -IncludeDesktopUi.
+    $env:PRINTONATOR_UI_PROTECT_PIDS = if ($script:preexistingIds.Count -gt 0) {
+        ($script:preexistingIds.Keys | Sort-Object) -join ','
+    } else { '' }
 
     foreach ($proj in $projects) {
         Log "`n-- test project: $proj --"
@@ -146,7 +163,11 @@ try {
             if (Test-Path "$($logThis).err") { Get-Content "$($logThis).err" | ForEach-Object { Log $_ } }
             break  # ngừng — không chạy project sau khi một project treo
         }
-        $codeThis = $p.ExitCode
+        # WaitForExit() sau watchdog: bảo đảm ExitCode đã có (đọc ngay sau HasExited từng trả
+        # $null → script in "RESULT: FAILED" dù mọi test xanh) và output đã flush hết vào file
+        # (đọc sớm từng cắt mất dòng tổng kết / vài test ở cuối log).
+        if (-not $p.HasExited) { $p.WaitForExit($TestTimeoutSec * 1000) }
+        $codeThis = if ($p.HasExited) { [int]$p.ExitCode } else { 124 }
         if ($codeThis -ne 0) {
             if ($testCode -eq 0) { $testCode = $codeThis }
             $testOut += "[EXIT $codeThis] $proj"
@@ -203,6 +224,7 @@ finally {
     Cleanup-Processes
     # Không để biến rò ra shell gọi script.
     Remove-Item Env:PRINTONATOR_UI_TESTS -ErrorAction SilentlyContinue
+    Remove-Item Env:PRINTONATOR_UI_PROTECT_PIDS -ErrorAction SilentlyContinue
     Log "END $(Get-Date -Format 'HH:mm:ss') — XEM LOG: $logFile  (dòng tổng kết ở trên)"
 }
 

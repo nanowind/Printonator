@@ -64,5 +64,7 @@ public sealed class OfficeExcelFactAttribute : FactAttribute
     {
         if (!Printonator.Spool.Printing.InstalledApps.HasExcel)
             Skip = "Máy không có Microsoft Excel — bỏ qua test Excel thật.";
+        else if (!RealOfficeCom.HasPdfPrinter())
+            Skip = $"Không có máy in \"{RealOfficeCom.PdfPrinter}\" — Excel không có máy in ổn định để kiểm khổ.";
     }
 }
