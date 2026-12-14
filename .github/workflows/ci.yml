@@ -41,9 +41,13 @@ jobs:
 
   # ---- Layer 2: E2E (FlaUI) — CẦN phiên desktop thật (runner tự quản / lab). ----
   # GitHub hosted windows chạy headless → không mở WPF được → gated bằng workflow_dispatch.
+  # Repo hiện KHÔNG có self-hosted runner nào: dispatch tay sẽ treo trong hàng đợi tới ~24h
+  # rồi tự cancel. Gác thêm bằng biến repo UI_E2E_ENABLED — chưa đăng ký runner thì job SKIP
+  # sạch (không treo); đăng ký runner xong set `UI_E2E_ENABLED=true` là lane chạy lại, không
+  # phải sửa workflow.
   ui-e2e:
     runs-on: [ self-hosted, Windows, X64 ]
-    if: github.event_name == 'workflow_dispatch' # chỉ chạy thủ công khi có runner có desktop
+    if: github.event_name == 'workflow_dispatch' && vars.UI_E2E_ENABLED == 'true'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
