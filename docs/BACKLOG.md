@@ -26,6 +26,10 @@ Việc còn lại của Printonator — ưu tiên cho các lần làm sau. Cập
 - [x] **CI chỉ chạy Core** — thêm Spool + Mcp tests + i18n gate.
 - [x] **Docs sai** — .NET 10→8, module không tồn tại (PDFium/Formats.*/Cli), CLI "chưa có"→đã có, số test bỏ con số cứng.
 
+## Đã làm (2026-12-11 — nhãn/hint Cài đặt in theo khả năng máy in)
+
+- [x] **Nhãn nhóm và hint vẫn mời tính năng vừa bị ẩn** — `PaperColorGroupTitle` nay đổi theo trạng thái (`GroupPaperColor` → `GroupPaperOnly` khi ẩn cả Màu+Hai mặt, `GroupPaperDuplex` = "Giấy & 2 mặt" khi chỉ ẩn Màu) và `ParityHint` dùng `HintParityNoDuplex` (bỏ "/ in 2 mặt trước") khi dòng 2 mặt bị ẩn — `PrintSettingsWindow.xaml.cs:252-270`, key mới `Keys.cs:395,396,409` + `Strings.json` × 5 ngôn ngữ (467 key). Ref cũ `Strings.json:296/:346` đã lỗi thời: nay `:299`/`:362`. Verify: build 0/0, i18n gate PASS, full suite 437/0/5.
+
 ## Fix nhỏ (nên làm trong lần fix lỗi kế tiếp)
 
 - [ ] **Banner lỗi trang bìa hiện màu vàng** — `ErrorCodes.SpoolerFailed` nằm trong danh sách banner vàng + nút "Thử lại". Với lỗi bìa nên cân nhắc banner đỏ (mất trang bìa là mất hẳn, retry không tự gắn lại). Quyết: giữ vàng (có retry) hay đổi đỏ.
@@ -76,7 +80,6 @@ Việc còn lại của Printonator — ưu tiên cho các lần làm sau. Cập
 
 ## Từ đợt UI theo khả năng máy in + nút "Lấy theo máy in" (2026-11-14, đợt 4)
 
-- [ ] **Nhãn nhóm vẫn nói "Giấy & màu" khi dòng Màu bị ẩn** — `Settings.GroupPaperColor` ở `Strings.json:296`; cùng gốc với `Settings.HintParity` (`:346`) vẫn nhắc "in 2 mặt trước" khi dòng 2 mặt bị ẩn. Sửa cùng lượt: đổi nhãn theo trạng thái, hoặc trung tính hoá chữ.
 - [ ] **MCP không phân biệt "driver báo không" với "chưa đọc được"** — `list_printers`/`pick_printer` vẫn export `color:false`/`duplex:false` cho `CapabilitySupport.Unknown` (`PrintTools.cs:45-46,255-256`). AI caller không biết là chưa đọc được. Cần quyết backward-compat trước khi đổi payload shape; `PickBestPrinter` (`:290-291`) đang đúng ngữ nghĩa nên giữ nguyên.
 - [ ] **Mapping capability trong `Describe` chưa có unit test** — rỗng/chứa `Unknown` → `Unknown`, chứa giá trị hỗ trợ → `Supported`, else `NotSupported` (`PrinterService.cs:153-167`). Chỉ được phủ gián tiếp ở tầng Core. Sửa thứ tự nhánh `Unknown` sẽ hồi quy âm thầm thành "ẩn nhầm option" mà không test nào bắt. Cần seam `PrintQueue` để dựng `PrintCapabilities` giả.
 - [ ] **`ReadPrinterDefaults` không có test** — cần máy in thật hoặc seam `PrintQueue`. 4 mapper `ColorFromDm`/`DuplexFromDm`/`OrientationFromDm`/`PaperNameFromDm` đang `private`; có sẵn `InternalsVisibleTo` nên đổi sang `internal` là test pattern byte-offset hiện có phủ được mapping ngược (`PrinterDialogs.cs:461,521-563`).
