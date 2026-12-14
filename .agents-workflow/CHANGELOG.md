@@ -144,3 +144,10 @@
 - Artifact: `printonator-setup.exe` **6,259,412 B**, sha256 `224a0d4b7932750020651f022df4ccf0f23fa80dc8471ba33518a9ae74259c53`, kèm `.minisig` 326 B. Release **published** (không draft), đánh dấu latest.
 - Bài học vào `## Operating rules` của `context.md`: release build TỪ TAG nên sửa workflow chỉ có hiệu lực sau khi tag trỏ vào commit mới; retag chỉ khi chưa có asset; runner Windows không có `unzip`.
 - `context.md`: 63,752 → 58,320 B. Compact 3 entry (N-up đợt 16 + In 2 mặt/N bản 2026-12-11 trim mạnh, `check_i18n.ps1` BOM xoá vì chi tiết đã nguyên văn trong Operating rules) — mỗi entry còn 1 dòng Digest; entry v0.2.16 giữ nguyên. CHANGELOG 50.0 KB ⇒ không rotate.
+
+## 2026-12-14 — Nâng action GitHub lên runtime Node 24 (`checkout@v5`, `setup-dotnet@v5`, `action-gh-release@v3`) (BOUNDED)
+- Mode: BOUNDED. Subsystem: `.github/workflows/ci.yml` + `.github/workflows/release.yml`. Commit `934abad`.
+- Đóng dòng backlog "Node.js 20 deprecated cho actions/checkout@v4, actions/setup-dotnet@v4, softprops/action-gh-release@v2". Bump major ở `ci.yml:14,16,48,49` và `release.yml:28,34,161`. Cả ba chỉ đổi runtime Node 20→24, không input nào repo này dùng đổi theo nên không phải sửa khối `with:`.
+- Verify: YAML parse được cả hai file; CI run 49223074052 trên `main` xanh đủ 13 step; check-run `build-test` có 0 annotation — cảnh báo "Node.js 20 is deprecated" đã hết. `action-gh-release@v3` chưa được chạy thật, chỉ kiểm được ở lần tag kế.
+- Phát hiện kèm: repo có ZERO self-hosted runner, nên job `ui-e2e` (`ci.yml:44-46`, `runs-on: [self-hosted, Windows, X64]`, chỉ `workflow_dispatch`) không bao giờ được schedule — dispatch tay sẽ treo hàng đợi. Đã park `backlog.md` 2026-12-14 (giữ lane + đăng ký runner, hoặc xoá job).
+- `context.md`: 58,320 → 59,891 B (thêm entry mới, không compact — dưới ngưỡng 65,536 B). `CHANGELOG.md`: 53,117 B, không rotate. Backlog: 12 mở → 12 mở (xoá 1 dòng đã đóng, thêm 1 dòng `ui-e2e`).
