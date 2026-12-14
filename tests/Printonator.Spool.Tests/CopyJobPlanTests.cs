@@ -119,15 +119,15 @@ public class CopyJobPlanTests
         Duplex[] drivers = [Duplex.Simplex, Duplex.Vertical, Duplex.Horizontal];
 
         foreach (var copies in new[] { 1, 2, 5 })
-        foreach (var mode in modes)
-        foreach (var driver in drivers)
-        foreach (var wantsByPages in new[] { false, true })
-        {
-            var (jobs, byPages) = GdiPrintEngine.CopyJobPlan(copies, mode, driver, wantsByPages);
+            foreach (var mode in modes)
+                foreach (var driver in drivers)
+                    foreach (var wantsByPages in new[] { false, true })
+                    {
+                        var (jobs, byPages) = GdiPrintEngine.CopyJobPlan(copies, mode, driver, wantsByPages);
 
-            Assert.True(jobs >= 1, $"copies={copies} mode={mode} driver={driver}: Jobs phải >= 1, được {jobs}");
-            Assert.True(jobs <= Math.Max(copies, 1), $"copies={copies} mode={mode} driver={driver}: Jobs {jobs} vượt số bản");
-            Assert.True(!byPages || jobs == 1, $"copies={copies} mode={mode} driver={driver}: ByPages chỉ hợp lệ khi 1 job, được {jobs} job");
-        }
+                        Assert.True(jobs >= 1, $"copies={copies} mode={mode} driver={driver}: Jobs phải >= 1, được {jobs}");
+                        Assert.True(jobs <= Math.Max(copies, 1), $"copies={copies} mode={mode} driver={driver}: Jobs {jobs} vượt số bản");
+                        Assert.True(!byPages || jobs == 1, $"copies={copies} mode={mode} driver={driver}: ByPages chỉ hợp lệ khi 1 job, được {jobs} job");
+                    }
     }
 }

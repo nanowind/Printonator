@@ -140,7 +140,10 @@ jobs:
           # key bắt đầu 'RWRTY0I' là format MỚI, minisign 0.11 KHÔNG đọc được → 'Error while loading the secret key file').
           if command -v minisign >/dev/null 2>&1; then :; else
             curl -sL -o /tmp/minisign.zip https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
-            (cd /tmp && unzip -o minisign.zip)
+            # `unzip` KHÔNG có trên runner windows-latest (Git Bash) — dùng Expand-Archive của PowerShell,
+            # đường dẫn đổi qua cygpath vì bash /tmp khác đường dẫn Windows.
+            powershell.exe -NoProfile -NonInteractive -Command \
+              "Expand-Archive -LiteralPath '$(cygpath -w /tmp/minisign.zip)' -DestinationPath '$(cygpath -w /tmp)' -Force"
           fi
           MSIG=$(command -v minisign || echo /tmp/minisign-win64/x86_64/minisign.exe)
           # LƯU Ý: không dùng process substitution <(...) cho Windows exe (không đọc được /dev/fd/*).
