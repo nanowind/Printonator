@@ -260,6 +260,14 @@ public partial class PrintSettingsWindow : Window
 
         SetRowVisible(!hideColor, ColorLabel, ColorModeCombo, ColorHint);
         SetRowVisible(!hideDuplex, DuplexLabel, DuplexCombo, DuplexHint);
+        // Tiêu đề nhóm "Giấy & màu" và hint parity nhắc tới "in 2 mặt" — đổi/hạ xuống khi phần
+        // tương ứng bị ẩn, tránh mời user dùng tính năng vừa giấu.
+        PaperColorGroupTitle.Text = L10n.S(hideColor
+            ? (hideDuplex ? Keys.Settings.GroupPaperOnly : Keys.Settings.GroupPaperDuplex)
+            : Keys.Settings.GroupPaperColor);
+        ParityHint.Text = L10n.S(hideDuplex
+            ? Keys.Settings.HintParityNoDuplex
+            : Keys.Settings.HintParity);
     }
 
     private static void SelectTag(ComboBox combo, string? tag, string fallbackTag)
@@ -387,6 +395,11 @@ public partial class PrintSettingsWindow : Window
     /// CỐ Ý không hook ZoomBox, QualityCombo, PaperSourceCombo: chúng không làm đổi hình tờ giấy.</summary>
     private void PreviewOption_Changed(object sender, SelectionChangedEventArgs e)
     {
+        // Đổi Màu/Duplex sang giá trị trung tính trên máy in NotSupported → dòng phải ẩn ngay
+        // (trước đây chỉ ẩn lúc mở dialog/preset). Chỉ đặt Visibility/Text, không đổi selection
+        // → không đệ quy. Lúc LoadFromConfig còn đang nạp, gọi sớm vô hại: cuối LoadFromConfig
+        // chạy lại lần nữa với giá trị đã đầy đủ.
+        UpdateCapabilityVisibility();
         RefreshRangePreview();   // lẻ/chẵn đổi → dòng "Sẽ in trang" phải đổi theo, không để lệch panel
         RefreshPreview();
     }

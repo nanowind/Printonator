@@ -392,6 +392,8 @@ public static class Keys
         public const string GroupPagesCopiesAdvanced = "Settings.GroupPagesCopiesAdvanced";
         public const string GroupPaperColor = "Settings.GroupPaperColor";
         public const string GroupPaperLayout = "Settings.GroupPaperLayout";
+        public const string GroupPaperOnly = "Settings.GroupPaperOnly";
+        public const string GroupPaperDuplex = "Settings.GroupPaperDuplex";
         public const string HintAutoOrientation = "Settings.HintAutoOrientation";
         public const string HintAutoOrientationLock = "Settings.HintAutoOrientationLock";
         public const string HintCollation = "Settings.HintCollation";
@@ -404,6 +406,7 @@ public static class Keys
         public const string HintPaper = "Settings.HintPaper";
         public const string HintPaperSource = "Settings.HintPaperSource";
         public const string HintParity = "Settings.HintParity";
+        public const string HintParityNoDuplex = "Settings.HintParityNoDuplex";
         public const string HintPerSheet = "Settings.HintPerSheet";
         public const string HintQuality = "Settings.HintQuality";
         public const string HintRangeSyntax = "Settings.HintRangeSyntax";

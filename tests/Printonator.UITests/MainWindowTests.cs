@@ -35,6 +35,17 @@ public class MainWindowTests
         Path.Combine(AppContext.BaseDirectory,
             @"..\..\..\..\..\src\Printonator.UI\bin\Debug\net8.0-windows10.0.19041.0\Printonator.UI.exe"));
 
+    /// <summary>PID app user mà test KHÔNG được giết — do tools/test_full.ps1 đặt trước khi chạy
+    /// (PRINTONATOR_UI_PROTECT_PIDS="1234,5678"). Rỗng khi chạy tay.</summary>
+    private static HashSet<int> ProtectedPids()
+    {
+        var set = new HashSet<int>();
+        foreach (var s in (Environment.GetEnvironmentVariable("PRINTONATOR_UI_PROTECT_PIDS") ?? "")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (int.TryParse(s, out var id)) set.Add(id);
+        return set;
+    }
+
     private static (Application app, Window main) Launch()
     {
         Assert.True(File.Exists(AppPath), $"App not found: {AppPath}");
@@ -47,7 +58,14 @@ public class MainWindowTests
         // đang in dở). Vì vậy các test gọi Launch() đều là [DesktopFact] — chỉ chạy khi
         // PRINTONATOR_UI_TESTS=1, không tự bật app trong `dotnet test` thường ngày.
         var stale = Process.GetProcessesByName("Printonator.UI");
-        foreach (var p in stale) { try { p.Kill(); p.WaitForExit(); } catch { } }
+        // tools/test_full.ps1 chụp PID app user TRƯỚC khi chạy rồi truyền qua env: không giết
+        // instance đó (mất hàng đợi in dở). Không có env (chạy tay `dotnet test`) → giết như cũ.
+        var protect = ProtectedPids();
+        foreach (var p in stale)
+        {
+            if (protect.Contains(p.Id)) continue;
+            try { p.Kill(); p.WaitForExit(); } catch { }
+        }
         // Hermetic: ép tiếng Việt qua env (ưu tiên cao nhất trong CultureResolver) — máy dev có
         // HKCU Language=en thì assertion tiếng Việt sẽ fail dù code đúng.
         var psi = new ProcessStartInfo(AppPath)
@@ -302,6 +320,98 @@ public class MainWindowTests
         Assert.True(results[1].Enabled);    // XLSX, auto tắt
         Assert.True(results[2].Enabled);    // PDF + auto → không khoá
         Assert.True(results[3].Enabled);    // XLSX+PDF hỗn hợp: khoá sẽ chặn PDF đặt chiều giấy
+    }
+
+    /// <summary>
+    /// Máy in NotSupported: dòng Màu/2 mặt ẩn, tiêu đề nhóm + hint parity hạ theo — và đổi combo
+    /// sang giá trị trung tính TRONG phiên cũng ẩn ngay (PreviewOption_Changed gọi
+    /// UpdateCapabilityVisibility). Trước đây nhánh này không có test nào.
+    /// </summary>
+    [Fact]
+    public void PrintSettingsWindow_an_dong_mau_duplex_theo_kha_nang_may_in()
+    {
+        Exception? err = null;
+        var seen = new List<(bool ColorVisible, bool DuplexVisible, string Title, string Hint)>();
+        var colorBackVisible = false;
+        var titleWhenColor = "";
+
+        var t = new Thread(() =>
+        {
+            try
+            {
+                var app = System.Windows.Application.Current as Printonator.UI.App ?? new Printonator.UI.App();
+                app.Resources.MergedDictionaries.Clear();
+                foreach (var theme in new[] { "Colors.xaml", "Buttons.xaml", "ComboBox.xaml" })
+                    app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+                    {
+                        Source = new Uri($"pack://application:,,,/Printonator.UI;component/Themes/{theme}", UriKind.Absolute),
+                    });
+
+                // Test host không chạy App.OnStartup → catalog L10n rỗng, mọi L10n.S trả về RAW KEY.
+                // Assert "không chứa chữ màu" sẽ luôn đúng một cách vô nghĩa → nạp catalog rồi so
+                // ĐÚNG chuỗi, khoá cả việc key không được rò ra UI.
+                Printonator.UI.Localization.L10n.Initialize();
+
+                // Không hỗ trợ cả màu lẫn 2 mặt + cấu hình trung tính → ẩn cả hai dòng.
+                var printer = new Printonator.Core.Models.PrinterInfo
+                {
+                    Name = "Fake Mono",
+                    ColorSupport = Printonator.Core.Models.CapabilitySupport.NotSupported,
+                    DuplexSupport = Printonator.Core.Models.CapabilitySupport.NotSupported,
+                };
+                var cfg = new PrintConfig { ColorMode = PrintColorMode.AsPrinter, DuplexMode = PrintDuplexMode.AsPrinter };
+                var w = new PrintSettingsWindow([], cfg, printer);
+                w.Measure(new System.Windows.Size(1100, 900));
+
+                var colorCombo = (System.Windows.Controls.ComboBox)w.FindName("ColorModeCombo");
+                var duplexCombo = (System.Windows.Controls.ComboBox)w.FindName("DuplexCombo");
+                var title = (System.Windows.Controls.TextBlock)w.FindName("PaperColorGroupTitle");
+                var hint = (System.Windows.Controls.TextBlock)w.FindName("ParityHint");
+
+                seen.Add((
+                    colorCombo.Visibility == System.Windows.Visibility.Visible,
+                    duplexCombo.Visibility == System.Windows.Visibility.Visible,
+                    title.Text,
+                    hint.Text));
+
+                // Bật lại Màu cụ thể (Tag=Color, index 2) → dòng phải HIỆN lại, không ẩn oan.
+                colorCombo.SelectedIndex = 2;
+                colorBackVisible = colorCombo.Visibility == System.Windows.Visibility.Visible;
+                titleWhenColor = title.Text;
+
+                // Chọn Grayscale (index 3, trung tính) → ẩn lại ngay trong phiên.
+                colorCombo.SelectedIndex = 3;
+                seen.Add((
+                    colorCombo.Visibility == System.Windows.Visibility.Visible,
+                    duplexCombo.Visibility == System.Windows.Visibility.Visible,
+                    title.Text,
+                    hint.Text));
+
+                w.Close();
+            }
+            catch (Exception ex) { err = ex; }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+
+        Assert.Null(err);
+        // Catalog rỗng (resource bị đổi tên...) làm mọi L10n.S trả RAW KEY ⇒ assert dưới thành
+        // L10n.S(k) == L10n.S(k), xanh rỗng. Chốt một câu để nó phải là chuỗi thật.
+        Assert.NotEqual(Printonator.UI.Localization.Keys.Settings.GroupPaperOnly,
+            Printonator.UI.Localization.L10n.S(Printonator.UI.Localization.Keys.Settings.GroupPaperOnly));
+        Assert.Equal(2, seen.Count);
+        foreach (var s in seen)
+        {
+            Assert.False(s.ColorVisible, "Dòng Màu phải ẩn khi máy in báo NotSupported");
+            Assert.False(s.DuplexVisible, "Dòng 2 mặt phải ẩn khi máy in báo NotSupported");
+            Assert.Equal(Printonator.UI.Localization.L10n.S(Printonator.UI.Localization.Keys.Settings.GroupPaperOnly), s.Title);
+            Assert.Equal(Printonator.UI.Localization.L10n.S(Printonator.UI.Localization.Keys.Settings.HintParityNoDuplex), s.Hint);
+        }
+        // Chọn Màu cụ thể → hiện lại và tiêu đề quay về "Giấy & màu" (không ẩn oan yêu cầu user).
+        Assert.True(colorBackVisible, "Chọn 'Màu' cụ thể phải hiện lại dòng Màu");
+        Assert.Equal(Printonator.UI.Localization.L10n.S(Printonator.UI.Localization.Keys.Settings.GroupPaperColor),
+            titleWhenColor);
     }
 
     // ===== Seed hàng đợi bằng file TẠM THẬT qua paste Ctrl+V (thay cho demo jobs đã bỏ) =====

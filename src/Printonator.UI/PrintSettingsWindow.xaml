@@ -189,7 +189,7 @@
 
                             <!-- Cột phải: Giấy & màu -->
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="{l10n:Loc Settings.GroupPaperColor}" Style="{StaticResource GroupTitle}"/>
+                                <TextBlock x:Name="PaperColorGroupTitle" Text="{l10n:Loc Settings.GroupPaperColor}" Style="{StaticResource GroupTitle}"/>
 
                                 <TextBlock x:Name="SheetLabel" Text="{l10n:Loc Settings.SheetOption}" Style="{StaticResource OptionLabel}" Visibility="Collapsed"/>
                                 <ComboBox x:Name="SheetCombo" Width="330" FontSize="12" HorizontalAlignment="Left" Visibility="Collapsed"/>
@@ -279,7 +279,7 @@
                                     <ComboBoxItem Content="{l10n:Loc Option.OddPages}" Tag="Odd"/>
                                     <ComboBoxItem Content="{l10n:Loc Option.EvenPages}" Tag="Even"/>
                                 </ComboBox>
-                                <TextBlock Text="{l10n:Loc Settings.HintParity}" Style="{StaticResource HintText}"/>
+                                <TextBlock x:Name="ParityHint" Text="{l10n:Loc Settings.HintParity}" Style="{StaticResource HintText}"/>
 
                                 <TextBlock Text="{l10n:Loc Settings.OptionCollation}" Style="{StaticResource OptionLabel}"/>
                                 <!-- KHÔNG có "Theo máy in" (AsPrinter): engine GDI tự bơm bản nên driver
