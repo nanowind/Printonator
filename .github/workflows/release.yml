@@ -25,13 +25,13 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Mặc định fetch-depth=1 → không fetch tag/history → changelog range sai ("release đầu").
           # fetch-depth=0: đủ lịch sử + tag để git log PREV_TAG..HEAD sinh changelog đúng.
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
 
@@ -158,7 +158,7 @@ jobs:
           rm -f /tmp/ms-secret.key
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.ver.outputs.VER }}
           name: Printonator v${{ steps.ver.outputs.VER }}
