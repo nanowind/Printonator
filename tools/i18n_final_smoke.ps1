@@ -1,6 +1,6 @@
-$ErrorActionPreference = 'Continue'
+﻿$ErrorActionPreference = 'Continue'
 
-$app    = 'C:\Users\scraw\Projects\Printonator\src\Printonator.UI\bin\Debug\net8.0-windows10.0.19041.0\Printonator.UI.exe'
+$app    = 'C:\Users\scraw\Projects\Printonator\src\Printonator.UI\bin\Debug\net10.0-windows10.0.26100.0\Printonator.UI.exe'
 $outDir = 'C:\Users\scraw\Projects\Printonator\i18n'
 $logPath = 'C:\Users\scraw\Projects\Printonator\tools\i18n_final_smoke.log'
 

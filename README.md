@@ -22,7 +22,7 @@ Printonator gom toàn bộ về một màn hình:
 
 ## Cài đặt
 
-Tải installer mới nhất từ [GitHub Releases](https://github.com/nanowind/Printonator/releases) rồi chạy. Setup tự cài .NET 8 Desktop Runtime nếu máy chưa có, không cần làm gì thêm.
+Tải installer mới nhất từ [GitHub Releases](https://github.com/nanowind/Printonator/releases) rồi chạy. Setup tự cài .NET 10 Desktop Runtime (và ASP.NET Core Runtime cho MCP) nếu máy chưa có, không cần làm gì thêm.
 
 > **Bản beta chưa ký số** — SmartScreen có thể cảnh báo; nhấn "More info → Run anyway" nếu tin tác giả.
 
@@ -79,7 +79,7 @@ Hướng dẫn đầy đủ: [docs/MCP.md](docs/MCP.md).
 
 ## Build từ mã nguồn
 
-Cần .NET 8 SDK:
+Cần .NET 10 SDK:
 
 ```bash
 dotnet build Printonator.sln                # build toàn bộ

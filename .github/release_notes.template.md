@@ -1,16 +1,25 @@
 ## Printonator v{VER}
 
-Bản này sửa lỗi in 2 mặt khi in nhiều bản.
+Bản này đưa ứng dụng lên nền .NET hiện hành và sửa một loạt lỗi khiến kết quả in không khớp với những gì bạn chọn.
+
+### Mới
+
+- Trợ lý AI có thêm hai khả năng: ước lượng trước một lô in tốn bao nhiêu trang/bao nhiêu tờ giấy, và in lại đúng một file đã bị lỗi mà không phải thêm lại từ đầu.
+- Giao diện có nhãn trạng thái bằng ngôn ngữ bạn chọn (trước đây một số chỗ vẫn hiện chữ tiếng Anh).
 
 ### Đã sửa
 
-- In 2 mặt nhiều bản: mỗi bản ra đúng bộ trang của nó, không còn tờ có mặt trước là trang 3 mà mặt sau là trang 1.
-- Tài liệu 1 trang in 2 bản, chế độ 2 mặt: ra 2 tờ riêng thay vì một tờ in cùng nội dung cả hai mặt.
-- Máy in đang để chế độ 2 mặt mặc định cũng được nhận đúng, không cần chỉnh lại trong ứng dụng.
-- Cài đặt in không còn hiện mục Màu hay Hai mặt khi máy in không làm được, và đổi lựa chọn đó trong lúc mở thì mục tự ẩn ngay.
+- Chuột phải một file chọn "In với Printonator" chỉ in đúng file đó, không in kèm những file đang chờ sẵn trong danh sách.
+- Chọn in một khoảng trang nhưng máy không in được riêng khoảng đó: ứng dụng báo rõ và không in cả tập thay thế.
+- Ô chọn "Lấy theo máy in" trước đây có thể để máy in mặc định của Windows bị đổi nếu lần in trước gặp sự cố — giờ đã tự khôi phục.
+- Thanh tiến trình không còn nhảy lên 100% rồi tụt xuống khi đang in nhiều file.
+- Thông báo lỗi luôn kèm mã lỗi để bạn đọc lại khi cần hỗ trợ.
+- Hộp xác nhận trước khi in lô lớn giờ ước lượng đúng số tờ.
+- Danh sách bộ cấu hình in (preset) không còn bị mất khi hai cửa sổ cùng sửa một lúc.
 
 ### Cải tiến
 
-- In lỗi giữa lô thì ứng dụng báo đã in được bao nhiêu bản để bạn không in lại nhầm cả tập tài liệu.
+- Ứng dụng chạy trên nền .NET mới hơn, được hỗ trợ cập nhật bảo mật tới năm 2028.
+- Cài đặt trên máy mới tự bổ sung đủ thành phần để phần "AI in giùm" hoạt động ngay.
 
 SHA256: {HASH}

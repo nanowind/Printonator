@@ -143,7 +143,7 @@ Chọn ngôn ngữ lúc cài đặt (Inno Setup), hoặc đổi sau trong Cửa 
 ## 11. Yêu cầu hệ thống
 
 - Windows 10/11 **64-bit**
-- .NET Desktop Runtime 8.0+ (installer tự cài nếu thiếu)
+- .NET Desktop Runtime 10.0+ (installer tự cài nếu thiếu)
 - RAM tối thiểu 2GB, khuyến nghị 4GB
 - Ổ cứng 100MB cho app
 - **Để in file Office:** cần Microsoft Office 2010+ hoặc LibreOffice

@@ -6,7 +6,7 @@
 
 windows
 
-Native Windows 10/11 desktop app (WPF, C#/.NET 8). Not a web experience; no mobile variant planned. Per-product record (not the web default) because the schema's four options do not name this platform.
+Native Windows 10/11 desktop app (WPF, C#/.NET 10). Not a web experience; no mobile variant planned. Per-product record (not the web default) because the schema's four options do not name this platform.
 
 ## Users
 

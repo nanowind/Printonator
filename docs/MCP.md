@@ -47,7 +47,7 @@ claude mcp add printonator -t stdio -- <đường_dẫn>\Printonator.Mcp.exe --s
 **Client dùng `.mcp.json`** (VS Code / nhiều IDE): thêm entry `{ "command": "...", "args": ["--stdio"], "type": "stdio" }`.
 > ⚠️ **Đừng commit** entry trỏ đường dẫn tuyệt đối vào `.mcp.json` của repo — máy khác/CI sẽ vỡ. Bỏ vào user-scope hoặc docs như file này.
 
-## 2. Tools (12)
+## 2. Tools (14)
 
 | Tool | Mô tả |
 |---|---|
@@ -59,6 +59,8 @@ claude mcp add printonator -t stdio -- <đường_dẫn>\Printonator.Mcp.exe --s
 | `reject_job` | Từ chối job đang chờ duyệt (state=awaitingapproval). **Không có `approve_job`** — AI tự duyệt job của mình thì cổng duyệt vô nghĩa; duyệt nằm ở app |
 | `list_jobs` / `job_status` | Hàng đợi đầy đủ (id, state, error có code/message/hint/suggestedAction) |
 | `cancel_job` | Hủy job đang chờ (Queued) |
+| `estimate_print_job` | Ước lượng số TRANG + số TỜ của lô TRƯỚC khi in (paths, copies, pagesPerSheet, duplex?, pageRange?, không đẩy spooler). Trả `exceedsPageQuota` để AI biết lô có vượt quota. File không đếm được trang (Office/TXT) trả `pages: null` + ngân sách bảo thủ 50 trang — không bịa số |
+| `retry_print_job` | In lại job đã `error`/`cancelled` (CÙNG job, không tạo job mới). Từ chối nếu file+cấu hình đó đã được gửi trong 2 phút qua (chống in trùng tốn giấy) |
 | `get_guard_config` | Xem cấu hình an toàn đang áp dụng (AI có tự in được không) |
 | `get_error_reference` | Tra cứu bảng mã lỗi → nghĩa + AI nên làm gì (xem §4) |
 
@@ -98,6 +100,13 @@ claude mcp add printonator -t stdio -- <đường_dẫn>\Printonator.Mcp.exe --s
 
 Mọi tool trả JSON `{ok:true, ...}` hoặc `{ok:false, error:{code, category, message, hint, suggestedAction}}` —
 không ném, không lộ đường dẫn/Detail cho AI.
+
+### 2b. Giới hạn đường dẫn in (thêm 2026-12-22)
+
+`print_files`/`estimate_print_job` kiểm đường dẫn TRƯỚC `File.Exists`:
+
+- **UNC / device path bị từ chối** (`\\server\share\x.pdf`, `\\.\pipe\…`) → `UNSUPPORTED_FORMAT`. Lý do: `File.Exists` trên đường dẫn UNC đã bắn SMB/NTLM ra ngoài trước khi bất kỳ guard nào chạy.
+- **`PRINTONATOR_ALLOWED_ROOTS`** (phân tách `;`, tuỳ chọn): đặt xong thì AI chỉ in được file nằm trong các gốc đó, ngoài ra → `PRINTER_NO_PERMISSION`. Rỗng = không giới hạn gốc (vẫn chặn UNC).
 
 ## 3. An toàn (PrintGuard) — fail-closed
 

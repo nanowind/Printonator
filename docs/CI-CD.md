@@ -36,7 +36,7 @@ dotnet build Printonator.sln -c Release
 dotnet format Printonator.sln --verify-no-changes   # lỗi → chạy `dotnet format` (áp) rồi sửa nếu cần
 dotnet test tests/Printonator.Core.Tests -c Release
 
-# E2E (máy có desktop + .NET 8):
+# E2E (máy có desktop + .NET 10):
 dotnet test tests/Printonator.UITests                # 5 FlaUI tests
 ```
 

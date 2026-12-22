@@ -5,7 +5,7 @@
 
 ## 1. Tổng quan
 
-**Printonator** = app in hàng loạt (bulk printing) cho Windows 10/11, C#/.NET 8 WPF, MIT.
+**Printonator** = app in hàng loạt (bulk printing) cho Windows 10/11, C#/.NET 10 WPF, MIT.
 Luồng chính: kéo/thả N file → chọn máy in → cấu hình (bản, 2 mặt, khổ, page range) → **In tất cả / In selected** → theo dõi trạng thái từng job → lỗi có mã + tiếng Việt + gợi ý.
 
 Điểm khác biệt chiến lược (CONCEPT §6): **MCP server** để AI in giùm — đã code (12 tools, guard, duyệt job trong app — MCP không có tool duyệt, skill + plugin; xem docs/MCP.md).
@@ -25,7 +25,7 @@ Printonator.sln
 │  │  └─ Models/
 │  │     ├─ PrintJob.cs          # Job + Config + Source(User/Mcp) + State(AwaitingApproval) + SectionMap + Result<T>
 │  │     └─ PrintError.cs        # PrintError + ErrorCodes + PrintErrorCategory
-│  ├─ Printonator.Spool/         # Windows Spooler/Printer (net8.0-windows)
+│  ├─ Printonator.Spool/         # Windows Spooler/Printer (net10.0-windows)
 │  │  ├─ Printing/PrinterService.cs    # GetPrintQueues + GetPrintCapabilities thật (trạng thái, khổ giấy, khay)
 │  │  ├─ Printing/InstalledApps.cs     # Phát hiện Word/Excel/PowerPoint (ProgID COM)
 │  │  ├─ Printing/OfficeComPrintEngine.cs  # In Office bằng app gốc (COM PrintOut, như Print Conductor)
@@ -44,7 +44,7 @@ Printonator.sln
 │  │  ├─ Program.cs / AppServices.cs
 │  │  ├─ PrintTools.cs           # 12 tools + PrintGuard chặn trước khi Enqueue (cổng tuần tự chống TOCTOU)
 │  │  ├─ Probing/PdfPageCountProbe.cs  # Đếm trang PDF best-effort cho quota
-│  └─ Printonator.UI/            # WPF (net8.0-windows)
+│  └─ Printonator.UI/            # WPF (net10.0-windows)
 │     ├─ MainWindow.xaml(.cs)    # Toàn bộ UI: job table, toolbar, bulk bar, bell, search, sort, toast, progress
 │     ├─ PrintSettingsWindow     # Bảng cấu hình in đầy đủ (2 cột, page range, màu, khay, scale, N-up, profile)
 │     ├─ PrintConfirmWindow      # Xác nhận in trước khi chạy (số file, ước lượng trang, máy in)
@@ -140,7 +140,7 @@ Engine implement `IPrintEngine { bool CanHandle(string format); Task<Result<bool
 ## 6. Testing
 
 ```bash
-dotnet test Printonator.sln          # Core 102 + Spool 4 + Mcp 6 + UI 27 = 139 tests
+dotnet test Printonator.sln          # chạy từng project (xem tools/test_full.ps1)
 dotnet build Printonator.sln
 dotnet format Printonator.sln        # format chuẩn (đã chạy, tree sạch)
 ```
@@ -171,7 +171,8 @@ Xem chi tiết `docs/COMPARISON_PRINT_CONDUCTOR.md`. Tóm tắt:
 
 ## 8. Môi trường & tooling
 
-- .NET 8 SDK (dotnet 8.0.424), VSCode + C# Dev Kit (`ms-dotnettools.csdevkit`)
+- .NET 10 SDK (dotnet 10.0.x — LTS, hỗ trợ tới 2028-11), VSCode + C# Dev Kit (`ms-dotnettools.csdevkit`)
+- AspNetCore 10 runtime cũng cần cho Printonator.Mcp (HTTP transport)
 - Launch debug: F5 (launch.json type=dotnet, projectPath → Printonator.UI.csproj)
 - Setup: `setup/printonator.iss` (Inno Setup, tiếng Việt) — build bằng `setup/build-setup.sh`
 - Git: repo đã init (branch main); các file cấu hình cục bộ (AI tooling, workflow state, .env) nằm ngoài git theo `.gitignore`

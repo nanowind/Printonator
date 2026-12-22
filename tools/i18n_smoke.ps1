@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Continue'
+﻿$ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
@@ -11,7 +11,7 @@ public static class SmokeWin32 {
 }
 "@
 
-$AppPath = 'C:\Users\scraw\Projects\Printonator\src\Printonator.UI\bin\Debug\net8.0-windows10.0.19041.0\Printonator.UI.exe'
+$AppPath = 'C:\Users\scraw\Projects\Printonator\src\Printonator.UI\bin\Debug\net10.0-windows10.0.26100.0\Printonator.UI.exe'
 $OutDir  = 'C:\Users\scraw\Projects\Printonator\i18n'
 $LogFile = 'C:\Users\scraw\Projects\Printonator\tools\i18n_smoke.log'
 

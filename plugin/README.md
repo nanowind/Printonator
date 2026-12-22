@@ -11,7 +11,7 @@ Plugin Claude Code tối giản để đăng ký MCP server Printonator + kèm s
    dotnet build Printonator.sln
    ```
    File exe nằm tại:
-   `src\Printonator.Mcp\bin\Debug\net8.0-windows10.0.19041.0\Printonator.Mcp.exe`
+   `src\Printonator.Mcp\bin\Debug\net10.0-windows10.0.26100.0\Printonator.Mcp.exe`
    (hoặc `bin\Release\...` nếu build Release).
 
 2. **Trỏ `command` trong `plugin.json`** đến đúng đường dẫn exe của bạn (mặc định `Printonator.Mcp.exe` — cần nằm trong `PATH`), hoặc sửa thành đường dẫn tuyệt đối.
