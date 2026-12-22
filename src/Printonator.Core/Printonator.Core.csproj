@@ -1,7 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -9,6 +9,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Printonator.Mcp" />
     <InternalsVisibleTo Include="Printonator.Core.Tests" />
+    <!-- UI dùng PrintQueue.UnknownPageBudget cho ước lượng tờ (cùng ngữ nghĩa quota) -->
+    <InternalsVisibleTo Include="Printonator.UI" />
+    <InternalsVisibleTo Include="Printonator.UITests" />
   </ItemGroup>
 
 </Project>

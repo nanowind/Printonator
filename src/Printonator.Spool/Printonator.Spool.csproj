@@ -1,7 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk">  <PropertyGroup>    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>    <ImplicitUsings>enable</ImplicitUsings>    <Nullable>enable</Nullable>    <UseWPF>true</UseWPF>    <RootNamespace>Printonator.Spool</RootNamespace>  </PropertyGroup>  <ItemGroup>    <ProjectReference Include="..\Printonator.Core\Printonator.Core.csproj" />  </ItemGroup>  <ItemGroup>    <!-- E2E tests (tests/Printonator.Spool.Tests) cần truy cập internal: IsVirtualPrinter/PdfOutputPath -->
-    <InternalsVisibleTo Include="Printonator.Spool.Tests" />  </ItemGroup>  <ItemGroup>
-  <PackageReference Include="System.Drawing.Common" Version="8.0.12" />
-</ItemGroup>
+<Project Sdk="Microsoft.NET.Sdk">  <PropertyGroup>    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>    <ImplicitUsings>enable</ImplicitUsings>    <Nullable>enable</Nullable>    <UseWPF>true</UseWPF>    <RootNamespace>Printonator.Spool</RootNamespace>  </PropertyGroup>  <ItemGroup>    <ProjectReference Include="..\Printonator.Core\Printonator.Core.csproj" />  </ItemGroup>  <ItemGroup>    <!-- E2E tests (tests/Printonator.Spool.Tests) cần truy cập internal: IsVirtualPrinter/PdfOutputPath -->
+    <InternalsVisibleTo Include="Printonator.Spool.Tests" />  </ItemGroup>  <!-- System.Drawing.Common KHÔNG cần PackageReference từ .NET 10: nó nằm trong
+     Microsoft.WindowsDesktop.App (NU1510). Tham chiếu tay chỉ kéo bản package lệch version runtime. -->
   <ItemGroup>
     <!-- Logo trang bìa nhúng thẳng vào DLL (bìa render từ tempdir nên không đọc được file tương đối) -->
     <EmbeddedResource Include="Assets\logo.png" LogicalName="Printonator.Spool.Assets.logo.png" />
