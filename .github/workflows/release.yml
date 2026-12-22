@@ -60,33 +60,33 @@ jobs:
       # (chỉ để VERIFY SHA đồng bộ với hằng số trong printonator.iss — runtime KHÔNG gói vào installer,
       # download on-demand lúc cài khi máy thiếu .NET).
       - name: Build Inno installer
-        shell: powershell
+        shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          # Stage fresh Release binaries vào setup\app
+          # Stage fresh Release binaries into setup\app
           $bin = "src\Printonator.UI\bin\Release\net10.0-windows10.0.26100.0"
           New-Item -ItemType Directory -Force -Path "setup\app" | Out-Null
           Copy-Item "$bin\Printonator.UI.exe","$bin\Printonator.UI.dll","$bin\Printonator.UI.pdb","$bin\Printonator.Core.dll","$bin\Printonator.Core.pdb","$bin\Printonator.Spool.dll","$bin\Printonator.Spool.pdb","$bin\Printonator.UI.runtimeconfig.json","$bin\Printonator.UI.deps.json","$bin\Microsoft.Windows.SDK.NET.dll","$bin\WinRT.Runtime.dll" "setup\app\"
-          # MCP server standalone (AI client spawn trực tiếp) — copy CẢ thư mục output, không chỉ 4 file
-          # entry point: MCP cần ModelContextProtocol*.dll + Microsoft.Extensions.*.dll (deps.json liệt kê),
-          # thiếu chúng thì Mcp.exe chết ngay khi nạp assembly dù cài xong không báo lỗi gì.
+          # MCP server standalone (AI client spawns it directly): copy the WHOLE output dir, not just
+          # the 4 entry-point files - Mcp needs ModelContextProtocol*.dll + Microsoft.Extensions.*.dll
+          # (listed in deps.json); without them the exe dies while loading assemblies.
           $mcpsrc = "src\Printonator.Mcp\bin\Release\net10.0-windows10.0.26100.0"
           Get-ChildItem "$mcpsrc\*.dll" | Where-Object { $_.Name -notin @("Printonator.Core.dll","Printonator.Spool.dll") } | Copy-Item -Destination "setup\app\"
           Copy-Item "$mcpsrc\Printonator.Mcp.exe","$mcpsrc\Printonator.Mcp.dll","$mcpsrc\Printonator.Mcp.runtimeconfig.json","$mcpsrc\Printonator.Mcp.deps.json" "setup\app\"
-          # Inno cài app\*.dll nên runtimeconfig của UI và MCP cùng nằm cạnh nhau — kiểm tra ngay tại đây
-          if (-not (Test-Path "setup\app\ModelContextProtocol.dll")) { throw "Thiếu ModelContextProtocol.dll trong setup\app — MCP server sẽ không chạy" }
-          # Download .NET 10 runtimes (gitignored — chỉ để verify SHA ở bước kế, phải KHỚP version
-          # trong printonator.iss: 10.0.16; lệch version ⇒ bước verify đọc file không tồn tại ⇒ release fail)
+          # Inno installs app\*.dll, so UI and MCP runtimeconfigs sit side by side - assert now.
+          if (-not (Test-Path "setup\app\ModelContextProtocol.dll")) { throw "ModelContextProtocol.dll missing from setup\app - MCP server would not start" }
+          # Download .NET 10 runtimes (gitignored; only to verify the SHA in the next step). The version
+          # MUST match printonator.iss (10.0.16) or the verify step reads a missing file and fails.
           New-Item -ItemType Directory -Force -Path "setup\runtime" | Out-Null
           Invoke-WebRequest -Uri "https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe" -OutFile "setup\runtime\windowsdesktop-runtime-10.0.16-win-x64.exe"
           Invoke-WebRequest -Uri "https://dotnetcli.blob.core.windows.net/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-win-x64.exe" -OutFile "setup\runtime\aspnetcore-runtime-10.0.16-win-x64.exe"
-          # Build với ISCC. LƯU Ý: dùng ${env:ProgramFiles(x86)} (cú pháp đúng) — $env:ProgramFiles(x86)
-          # bị parse thành $env:ProgramFiles + "(x86)" → path "C:\Program Files(x86)" KHÔNG tồn tại → fail.
-          # Ưu tiên choco shim trên PATH, fallback Program Files (x86) / Program Files.
+          # Build with ISCC. NOTE: ${env:ProgramFiles(x86)} is the correct syntax; $env:ProgramFiles(x86)
+          # parses as $env:ProgramFiles + "(x86)" -> a path that does not exist.
+          # Prefer the choco shim on PATH, then Program Files (x86) / Program Files.
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
           if (-not $iscc) { $iscc = (Get-ChildItem "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
-          if (-not $iscc) { throw "Không tìm thấy ISCC.exe (Inno Setup)" }
+          if (-not $iscc) { throw "ISCC.exe (Inno Setup) not found" }
           & $iscc "setup\printonator.iss" /DMyAppVersion=${{ steps.ver.outputs.VER }}
         env:
           MyAppVersion: ${{ steps.ver.outputs.VER }}
