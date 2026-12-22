@@ -750,7 +750,11 @@ public partial class PrintSettingsWindow : Window
     {
         var name = SelectedTag(ProfileCombo);
         if (string.IsNullOrEmpty(name)) return;
-        _store.Delete(name);
+        if (!_store.Delete(name))
+        {
+            ShowToast(L10n.F(Keys.Settings.ProfileDeleteFailed, name));
+            return;
+        }
         ProfileCombo.SelectedIndex = 0;
         LoadProfiles();
         ShowToast(L10n.F(Keys.Settings.ProfileDeleted, name));

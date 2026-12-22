@@ -28,6 +28,10 @@ public sealed record McpGuardConfig
     /// <summary>Max số bản in cho 1 file (chống AI in 999 bản).</summary>
     public int MaxCopiesPerFile { get; init; } = 100;
 
+    /// <summary>Đường dẫn gốc được phép in (rỗng = không giới hạn gốc, chỉ cấm UNC/device path).
+    /// Đọc từ PRINTONATOR_ALLOWED_ROOTS, phân tách ';'.</summary>
+    public string[] AllowedRoots { get; init; } = [];
+
     /// <summary>Đường dẫn audit log (null = tắt).</summary>
     public string? AuditLogPath { get; init; }
 
@@ -56,6 +60,11 @@ public sealed record McpGuardConfig
         var maxPages = Environment.GetEnvironmentVariable("PRINTONATOR_MAX_PAGES_PER_BATCH");
         var maxCopies = Environment.GetEnvironmentVariable("PRINTONATOR_MAX_COPIES_PER_FILE");
         var maxFiles = Environment.GetEnvironmentVariable("PRINTONATOR_MAX_FILES_PER_BATCH");
+        var roots = Environment.GetEnvironmentVariable("PRINTONATOR_ALLOWED_ROOTS");
+
+        var allowedRoots = string.IsNullOrWhiteSpace(roots)
+            ? []
+            : roots.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
         return new McpGuardConfig
         {
@@ -64,8 +73,57 @@ public sealed record McpGuardConfig
             MaxPagesPerBatch = int.TryParse(maxPages, out var mp) && mp > 0 ? mp : 200,
             MaxCopiesPerFile = int.TryParse(maxCopies, out var mc) && mc > 0 ? mc : 100,
             MaxFilesPerBatch = int.TryParse(maxFiles, out var mf) && mf > 0 ? mf : 50,
+            AllowedRoots = allowedRoots,
         };
     }
+
+    /// <summary>
+    /// Kiểm đường dẫn file mà AI yêu cầu in. Guard cũ chỉ kiểm MÁY IN — một agent bị prompt-inject
+    /// (hoặc process bất kỳ gọi 127.0.0.1:3939) in được cả %USERPROFILE%\Documents: kênh rò rỉ
+    /// vật lý tốn giấy thật. Ở đây chặn UNC/device path (còn bắn SMB/NTLM ra ngoài khi File.Exists)
+    /// và giới hạn gốc nếu PRINTONATOR_ALLOWED_ROOTS được đặt.
+    /// Trả null = hợp lệ.
+    /// </summary>
+    public PrintError? ValidatePath(string path)
+    {
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch (Exception)
+        {
+            return PathErr(ErrorCodes.FileNotFound, $"Đường dẫn không hợp lệ: {path}",
+                "Dùng đường dẫn file thật trên máy này.");
+        }
+
+        // \\server\share, \\?\GLOBALROOT, \\.\pipe → từ chối: mở đường này là gửi credential ra ngoài.
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal))
+            return PathErr(ErrorCodes.UnsupportedFormat,
+                "Không in file qua đường dẫn mạng/thiết bị (\\\\server\\share).",
+                "Copy file về ổ đĩa cục bộ rồi in lại.");
+
+        if (AllowedRoots.Length == 0) return null;
+
+        foreach (var root in AllowedRoots)
+        {
+            string rootFull;
+            try { rootFull = Path.GetFullPath(root); }
+            catch { continue; }
+            if (!rootFull.EndsWith(Path.DirectorySeparatorChar))
+                rootFull += Path.DirectorySeparatorChar;
+            if (full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return null;
+        }
+
+        return PathErr(ErrorCodes.PrinterNoPermission,
+            "File nằm ngoài thư mục được phép in.",
+            "Đặt PRINTONATOR_ALLOWED_ROOTS (phân tách ';') để mở rộng, hoặc in qua app Printonator.");
+    }
+
+    private static PrintError PathErr(string code, string message, string hint) => new()
+    {
+        Code = code,
+        Category = PrintErrorCategory.Config,
+        Message = message,
+        Hint = hint,
+    };
 
     /// <summary>Máy in có nằm trong allowlist không.</summary>
     public bool IsPrinterAllowed(string printerName) =>

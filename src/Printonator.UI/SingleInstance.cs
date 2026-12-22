@@ -19,6 +19,14 @@ public static class SingleInstance
     public const string MutexName = "Printonator_SingleInstance";
     public const string PipeName = "PrintonatorPipe";
 
+    /// <summary>
+    /// Pipe CHỈ cho user hiện tại: payload mang đường dẫn file + cờ --print nên nếu mọi user/process
+    /// cùng máy gửi được thì một process bất kỳ có thể ép app in file (tốn giấy thật). CurrentUserOnly
+    /// gắn DACL theo SID của user đang chạy — đúng mức cần, không đụng cấu hình máy.
+    /// </summary>
+    private const PipeOptions UserOnlyPipe =
+        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+
     private static readonly CancellationTokenSource _cts = new();
     private static Mutex? _mutex;
 
@@ -49,7 +57,7 @@ public static class SingleInstance
     {
         try
         {
-            using var client = new NamedPipeClientStream(".", PipeName);
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, UserOnlyPipe);
             client.Connect(2000);
             using var writer = new StreamWriter(client) { AutoFlush = true };
             writer.Write(string.Join("|", args));
@@ -66,7 +74,8 @@ public static class SingleInstance
             {
                 try
                 {
-                    using var server = new NamedPipeServerStream(PipeName);
+                    using var server = new NamedPipeServerStream(
+                        PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, UserOnlyPipe);
                     await server.WaitForConnectionAsync(_cts.Token);
                     if (_cts.IsCancellationRequested) return;
                     using var reader = new StreamReader(server);

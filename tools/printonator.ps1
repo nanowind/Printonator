@@ -39,6 +39,8 @@ $toolMap = @{
     'list-jobs'     = 'list_jobs'
     'job-status'    = 'job_status'
     'cancel-job'    = 'cancel_job'
+    'retry-job'     = 'retry_print_job'
+    'estimate'      = 'estimate_print_job'
     'presets'       = 'get_presets'
 }
 
@@ -57,6 +59,8 @@ Lệnh:
   list-jobs                            Xem hàng đợi in
   job-status <jobId>                   Xem chi tiết 1 job (trạng thái, lỗi nếu có)
   cancel-job <jobId>                   Hủy job đang chờ
+  retry-job <jobId>                    In lại job đã lỗi / đã hủy (cùng job, không tạo mới)
+  estimate <file1> [file2...]          Ước lượng số trang/số tờ TRƯỚC khi in
   presets                              Xem các bộ cấu hình in đã lưu
 
 Ví dụ:
@@ -365,8 +369,33 @@ function Show-ToolResult {
         'list-jobs'     { Show-Jobs $data }
         'job-status'    { Show-Job $data }
         'cancel-job'    { Show-CancelJob $data }
+        'retry-job'     { Show-RetryJob $data }
+        'estimate'      { Show-Estimate $data }
         'presets'       { Show-Presets $data }
         default         { Write-Output $text }
+    }
+}
+
+function Show-RetryJob {
+    param($data)
+    if (-not $data.ok) { Write-Output $data.error.message; return }
+    Write-Output "Đã đưa job $($data.jobId) trở lại hàng đợi (Queued) — sẽ in lại theo thứ tự."
+}
+
+function Show-Estimate {
+    param($data)
+    if (-not $data.ok) { Write-Output $data.error.message; return }
+    foreach ($f in $data.files) {
+        if ($f.ok -eq $false) { Write-Output ("  {0}: {1}" -f $f.fileName, $f.error); continue }
+        $pages = if ($null -eq $f.pages) { '?' } else { $f.pages }
+        Write-Output ("  {0}: {1} trang, {2} tờ" -f $f.fileName, $pages, $f.sheets)
+    }
+    Write-Output ("Tổng: {0} trang, {1} tờ" -f $data.totalPages, $data.totalSheets)
+    if ($data.exceedsPageQuota) {
+        Write-Output ("CANH BAO: vuot quota {0} trang/lo — print_files se bi tu choi." -f $data.pageQuota)
+    }
+    if ($data.unknownPageCountFiles -and @($data.unknownPageCountFiles).Count -gt 0) {
+        Write-Output ("Chua dem duoc so trang (uoc luong bao thu): {0}" -f (@($data.unknownPageCountFiles) -join ', '))
     }
 }
 
@@ -408,6 +437,16 @@ function Main {
         }
         'job-status' { $arguments['jobId'] = Get-JobId }
         'cancel-job' { $arguments['jobId'] = Get-JobId }
+        'retry-job'  { $arguments['jobId'] = Get-JobId }
+        'estimate' {
+            if (-not $Files -or $Files.Count -eq 0) {
+                Write-Output 'estimate cần ít nhất 1 file.'
+                Write-Output 'Ví dụ: .\tools\printonator.ps1 estimate C:\hopdong.pdf -Copies 2'
+                exit 2
+            }
+            $arguments['paths'] = @($Files | ForEach-Object { [string]$_ })
+            if ($Copies -ne 1) { $arguments['copies'] = $Copies }
+        }
     }
 
     $resp = Invoke-McpTool -Tool $tool -Arguments $arguments

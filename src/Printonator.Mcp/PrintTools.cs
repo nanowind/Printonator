@@ -218,6 +218,197 @@ public static class PrintTools
         });
     }
 
+    // ============ Ước lượng / in lại ============
+
+    [McpServerTool, Description(
+        "Ước lượng số TRANG và số TỜ sẽ in cho một lô file TRƯỚC khi in (không đẩy gì vào spooler). " +
+        "Dùng khi người dùng hỏi 'in hết chỗ này tốn bao nhiêu giấy', hoặc trước print_files để biết có vượt quota không.")]
+    public static object EstimatePrintJob(
+        [Description("Đường dẫn các file cần ước lượng")] string[] paths,
+        [Description("Số bản in mỗi file (1-100)")] int copies = 1,
+        [Description("Số trang trên mỗi tờ (N-up): 1 = không gom")] int pagesPerSheet = 1,
+        [Description("In 2 mặt: true = 2 mặt (gáy dài), false = 1 mặt, bỏ trống = theo máy in")] bool? duplex = null,
+        [Description("Trang cần in: All, 2,5, 3-4")] string? pageRange = null,
+        [Description("Chỉ in trang lẻ/chẵn: All/Odd/Even (bỏ trống = All) — phải khớp print_files để con số không lệch")] string? parity = null)
+    {
+        if (paths is null || paths.Length == 0)
+            return Fail(new PrintError
+            {
+                Code = ErrorCodes.NoFilesSelected,
+                Category = PrintErrorCategory.Config,
+                Message = "Không có file nào được chỉ định.",
+                Hint = "Truyền đầy đủ tham số paths.",
+            });
+        if (paths.Length > AppServices.GuardConfig.MaxFilesPerBatch)
+            return Fail(new PrintError
+            {
+                Code = ErrorCodes.MaxBatchExceeded,
+                Category = PrintErrorCategory.Config,
+                Message = $"Quá nhiều file để ước lượng ({paths.Length}).",
+                Hint = $"Tối đa {AppServices.GuardConfig.MaxFilesPerBatch} file mỗi lần.",
+            });
+        if (pageRange is not null && pageRange.Length > 200)
+            return Fail(new PrintError
+            {
+                Code = ErrorCodes.InvalidPageRange,
+                Category = PrintErrorCategory.Config,
+                Message = "pageRange quá dài.",
+                Hint = "Dùng dạng ngắn: All, 1-5, 1,3,7.",
+            });
+
+        var perFile = new List<object>();
+        var totalPages = 0;
+        var unknown = new List<string>();
+        foreach (var p in paths)
+        {
+            var pathBlock = AppServices.GuardConfig.ValidatePath(p ?? "");
+            if (pathBlock is not null) return Fail(pathBlock);
+
+            var fileName = Path.GetFileName(p ?? "");
+            var format = Path.GetExtension(p ?? "").TrimStart('.').ToUpperInvariant();
+            int pages;
+            if (!File.Exists(p))
+            {
+                perFile.Add(new Dictionary<string, object?>
+                {
+                    ["fileName"] = fileName,
+                    ["ok"] = false,
+                    ["error"] = ErrorCodes.FileNotFound,
+                });
+                continue;
+            }
+
+            // PDF: đếm thật (probe rẻ). Các định dạng khác phải mở app gốc → coi là CHƯA BIẾT,
+            // báo rõ thay vì bịa số (đúng nguyên tắc "không nói dối AI").
+            pages = format == "PDF" ? Probing.PdfPageCountProbe.TryCount(p) : 0;
+            if (pages <= 0)
+            {
+                unknown.Add(fileName);
+                var budget = PrintQueue.UnknownPageBudget;
+                totalPages += budget * Math.Max(copies, 1);
+                perFile.Add(new Dictionary<string, object?>
+                {
+                    ["fileName"] = fileName,
+                    ["format"] = format,
+                    ["pages"] = (int?)null,
+                    ["estimatedPages"] = budget,
+                    ["note"] = "Chưa đếm được số trang — dùng ngân sách bảo thủ như quota.",
+                });
+                continue;
+            }
+
+            int selected = pages;
+            if (!string.IsNullOrWhiteSpace(pageRange)
+                && !pageRange.Trim().Equals("All", StringComparison.OrdinalIgnoreCase))
+            {
+                var probeJob = new PrintJob
+                {
+                    FilePath = p,
+                    FileName = fileName,
+                    Format = format,
+                    Config = new PrintConfig { PageRange = pageRange, Copies = Math.Max(copies, 1) },
+                    PageCount = pages,
+                };
+                var resolved = probeJob.ResolvePhysicalPages();
+                if (!resolved.IsSuccess)
+                    return Fail(resolved.Error!);
+                selected = resolved.Value!.Length;
+            }
+            // Lọc lẻ/chẵn như print_files sẽ làm — nếu bỏ qua, lô "chỉ trang lẻ" ước gấp đôi thực tế.
+            selected = ParseParity(parity) switch
+            {
+                PageParityFilter.Odd => (int)Math.Ceiling(selected / 2.0),
+                PageParityFilter.Even => selected / 2,
+                _ => selected,
+            };
+
+            var sheetsPerPageSet = pagesPerSheet > 1
+                ? (int)Math.Ceiling(selected / (double)Math.Clamp(pagesPerSheet, 2, 16))
+                : selected;
+            // Số TỜ của MỘT bản: N-up gộp trang lên tờ TRƯỚC, duplex chia đôi số tờ SAU.
+            // Trước đây tính 2 công thức khác gốc → pagesPerSheet=4 + duplex báo 3 tờ và 5 tờ/bản
+            // cùng lúc (không thể cả hai đúng).
+            var perCopySheets = duplex == true
+                ? (int)Math.Ceiling(sheetsPerPageSet / 2.0)
+                : sheetsPerPageSet;
+            totalPages += selected * Math.Max(copies, 1);
+
+            perFile.Add(new Dictionary<string, object?>
+            {
+                ["fileName"] = fileName,
+                ["format"] = format,
+                ["pages"] = pages,
+                ["selectedPages"] = selected,
+                ["sheets"] = Math.Max(perCopySheets, 1) * Math.Max(copies, 1),
+                ["perCopySheets"] = Math.Max(perCopySheets, 1),
+            });
+        }
+
+        var totalSheets = perFile.Sum(f =>
+            f is Dictionary<string, object?> d && d.TryGetValue("sheets", out var s) && s is int n ? n : 0);
+
+        return new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["files"] = perFile,
+            ["totalPages"] = totalPages,
+            ["totalSheets"] = totalSheets,
+            ["copies"] = copies,
+            ["pagesPerSheet"] = pagesPerSheet,
+            ["duplex"] = duplex,
+            ["unknownPageCountFiles"] = unknown,
+            ["exceedsPageQuota"] = AppServices.GuardConfig.MaxPagesPerBatch > 0
+                                   && totalPages > AppServices.GuardConfig.MaxPagesPerBatch,
+            ["pageQuota"] = AppServices.GuardConfig.MaxPagesPerBatch,
+        };
+    }
+
+    [McpServerTool, Description(
+        "In lại một job đã lỗi hoặc bị hủy trong hàng đợi (KHÔNG tạo job mới). " +
+        "Chỉ nhận job ở trạng thái error/cancelled; job đang in hoặc đã xong thì từ chối.")]
+    public static object RetryPrintJob(
+        [Description("job_id (UUID) cần in lại")] string jobId)
+    {
+        var job = FindJob(jobId);
+        if (job is null) return Fail(JobNotFound(jobId));
+
+        if (job.State is not (JobState.Error or JobState.Cancelled))
+            return Fail(new PrintError
+            {
+                Code = ErrorCodes.SpoolerBusy,
+                Category = PrintErrorCategory.Config,
+                Message = $"Job {jobId} đang ở trạng thái {job.State} — chỉ in lại được job đã lỗi hoặc đã hủy.",
+                Hint = "job_status để xem trạng thái; job đang chờ in thì không cần in lại.",
+            });
+
+        // Chống in TRÙNG: nếu chính file+cấu hình này vừa được gửi đi trong 2 phút (job khác đang
+        // chờ in / đang in / vừa xong), in lại sẽ ra thêm một bộ giấy nữa. Trả lỗi rõ thay vì im lặng.
+        var recent = AppServices.Queue.Jobs.FirstOrDefault(other =>
+            other.Id != job.Id
+            && other.FilePath.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)
+            && other.Config.Copies == job.Config.Copies
+            && other.CreatedAt > DateTimeOffset.UtcNow.AddMinutes(-2)
+            && other.State is JobState.Queued or JobState.Converting or JobState.Spooling or JobState.Done);
+        if (recent is not null)
+            return Fail(new PrintError
+            {
+                Code = ErrorCodes.SpoolerBusy,
+                Category = PrintErrorCategory.Config,
+                Message = $"File \"{job.FileName}\" vừa được in (job {recent.Id}, {recent.State}) trong 2 phút qua.",
+                Hint = "Kiểm tra hàng đợi/máy in trước — in lại lúc này rất dễ ra thêm một bộ giấy nữa.",
+            });
+
+        AppServices.Queue.ProcessExisting(job);
+        AppServices.GuardInstance.Audit("retry_print_job", "ok",
+            new Dictionary<string, object?> { ["jobId"] = jobId, ["fileCount"] = 1 });
+        return new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["jobId"] = jobId,
+            ["state"] = "Queued",
+        };
+    }
+
     // ============ Tự chọn máy in ============
 
     [McpServerTool, Description(
@@ -383,6 +574,12 @@ public static class PrintTools
         var jobs = new List<PrintJob>();
         foreach (var p in paths)
         {
+            // Guard ĐƯỜNG DẪN chạy TRƯỚC File.Exists: File.Exists("\\\\attacker\\share\\x.pdf")
+            // đã bắn SMB/NTLM ra ngoài trước khi bất kỳ cổng nào kịp chặn.
+            var pathBlock = AppServices.GuardConfig.ValidatePath(p ?? "");
+            if (pathBlock is not null)
+                return Fail(pathBlock);
+
             if (string.IsNullOrWhiteSpace(p) || !File.Exists(p))
                 return Fail(new PrintError
                 {

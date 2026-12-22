@@ -74,7 +74,13 @@ public partial class PresetManagerWindow : Window
         // PresetStore chỉ upsert theo tên → rename = save bản mới (đè tên mới) + xóa bản cũ.
         var renamed = preset with { Name = newName };
         if (!_store.Save(renamed)) return;
-        _store.Delete(preset.Name);
+        // Xoá bản cũ có thể thất bại (tiến trình MCP đang giữ file) → nói thật, đừng để lại
+        // HAI preset cùng nội dung mà user tưởng chỉ còn một.
+        if (!_store.Delete(preset.Name))
+        {
+            ShowStatus(L10n.S(Keys.Preset.DeleteFailed));
+            return;
+        }
 
         _presets = _store.Load().OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         PresetList.ItemsSource = _presets;
@@ -89,7 +95,13 @@ public partial class PresetManagerWindow : Window
         var preset = Current;
         if (preset is null) { ShowStatus(L10n.S(Keys.Preset.NoneSelected)); return; }
 
-        _store.Delete(preset.Name);
+        // Delete trả false khi KHÔNG ghi được (file bị tiến trình khác giữ) — báo lỗi, không báo "đã xoá"
+        // rồi để dòng preset xuất hiện lại sau Reload().
+        if (!_store.Delete(preset.Name))
+        {
+            ShowStatus(L10n.S(Keys.Preset.DeleteFailed));
+            return;
+        }
         Reload();
         ShowStatus(L10n.S(Keys.Preset.Deleted));
     }
