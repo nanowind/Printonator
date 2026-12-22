@@ -1,8 +1,8 @@
-; Printonator — Inno Setup wizard script
+﻿; Printonator — Inno Setup wizard script
 ; Build: ISCC.exe setup\printonator.iss
 
 #define MyAppName "Printonator"
-#define MyAppVersion "0.2.16"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "Phuc Nguyen"
 #define MyAppExeName "Printonator.UI.exe"
 #define MyAppURL "https://github.com/nanowind/Printonator"
@@ -85,11 +85,26 @@ Source: "app\Printonator.Mcp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app\Printonator.Mcp.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app\Printonator.Mcp.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app\Printonator.Mcp.deps.json"; DestDir: "{app}"; Flags: ignoreversion
+; Thư viện MCP SDK + Microsoft.Extensions.* — deps.json của MCP đòi chúng; thiếu thì Mcp.exe chết
+; ngay khi nạp assembly (cài xong không báo lỗi gì, chỉ "AI in giùm" ngừng hoạt động).
+Source: "app\ModelContextProtocol.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\ModelContextProtocol.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\ModelContextProtocol.AspNetCore.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.AI.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Caching.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Configuration.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.DependencyInjection.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Diagnostics.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.FileProviders.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Hosting.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Logging.Abstractions.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Options.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\Microsoft.Extensions.Primitives.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "app\System.Diagnostics.DiagnosticSource.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; Các dependency Windows/WinRT — Windows.Data.Pdf (PDF slicing) cần bộ SDK runtime này
 Source: "app\Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app\WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion
-; System.Drawing.Common — engine in PDF bằng ảnh GDI (GdiPrintEngine) dùng PrintDocument/Graphics
-Source: "app\System.Drawing.Common.dll"; DestDir: "{app}"; Flags: ignoreversion
+; GDI (PrintDocument/Graphics) + System.Drawing.Common nay nằm trong framework .NET 10 — không ship riêng.
 ; .NET Desktop Runtime KHÔNG gói vào installer (giữ installer NHẸ ~6MB) — download on-demand lúc cài
 ; khi máy chưa có runtime (xem [Code]). Máy đã có .NET Desktop 8/9/10 → cài thẳng, không cần mạng.
 
@@ -103,45 +118,50 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 [CustomMessages]
 ; Custom message cho 5 ngôn ngữ (mặc định Tiếng Việt — fallback cho các ngôn ngữ không có entry).
 ; Dùng trong [Code] MsgBox .NET runtime. Các thông báo khác của setup (Next/Browse/Install...) do .isl lo.
-DotNetMissing=Không tìm thấy .NET 8 Desktop Runtime
-DotNetDownloadQuestion=Máy này chưa có .NET 8 Desktop Runtime
-DotNetDownloadDetail=Setup sẽ tải và cài .NET 8 Desktop Runtime (~55MB, cần mạng).
+DotNetMissing=Không tìm thấy .NET 10 Desktop Runtime
+DotNetDownloadQuestion=Máy này chưa có .NET 10 Desktop Runtime
+DotNetDownloadDetail=Setup sẽ tải và cài .NET 10 Desktop Runtime (~72MB, cần mạng).
 DotNetDownloadDetail2=Bạn sẽ thấy 2 bước hiện tiến trình: (1) tải về (thanh phần trăm), (2) cài đặt (cửa sổ .NET hiện thanh tiến trình). ĐỪNG đóng cửa sổ nào cho tới khi xong.
 DotNetContinuePrompt=Bấm OK để tải và cài đặt.
-DotNetInstallError=Cài đặt .NET 8 Runtime gặp lỗi (mã %1). Cài thủ công: https://dotnet.microsoft.com/download/dotnet/8.0 rồi chạy lại setup.
-DotNetLaunchError=Không khởi động được trình cài đặt .NET 8 Runtime. Cài thủ công: https://dotnet.microsoft.com/download/dotnet/8.0 rồi chạy lại setup.
-DotNetDownloadError=Không tải được .NET 8 Desktop Runtime (lỗi mạng hoặc SHA không khớp). Cài thủ công: https://dotnet.microsoft.com/download/dotnet/8.0 rồi chạy lại setup.
+DotNetInstallError=Cài đặt .NET 10 Runtime gặp lỗi (mã %1). Cài thủ công: https://dotnet.microsoft.com/download/dotnet/10.0 rồi chạy lại setup.
+DotNetLaunchError=Không khởi động được trình cài đặt .NET 10 Runtime. Cài thủ công: https://dotnet.microsoft.com/download/dotnet/10.0 rồi chạy lại setup.
+DotNetDownloadError=Không tải được .NET 10 Desktop Runtime (lỗi mạng hoặc SHA không khớp). Cài thủ công: https://dotnet.microsoft.com/download/dotnet/10.0 rồi chạy lại setup.
+AspNetInstallWarning=Không cài được ASP.NET Core Runtime 10 — ứng dụng vẫn cài được và in bình thường, nhưng tính năng "AI in giùm" (MCP) sẽ không chạy. Cài thủ công: https://dotnet.microsoft.com/download/dotnet/10.0 rồi mở lại app.
 
 ; ==== Bản dịch theo ngôn ngữ (prefix = internal Name trong [Languages]: english/chinesesimp/russian/japanese).
 ;      Vi = mặc định ở trên. Inno tự chọn entry đúng ngôn ngữ khi hiển thị CustomMessage. ====
-english.DotNetDownloadQuestion=This computer doesn't have .NET 8 Desktop Runtime installed.
-english.DotNetDownloadDetail=Setup will download and install .NET 8 Desktop Runtime (~55MB, requires internet).
+english.DotNetDownloadQuestion=This computer doesn't have .NET 10 Desktop Runtime installed.
+english.DotNetDownloadDetail=Setup will download and install .NET 10 Desktop Runtime (~72MB, requires internet).
 english.DotNetDownloadDetail2=You will see 2 progress steps: (1) download (percentage bar), (2) install (.NET window shows progress). Do NOT close any window until finished.
 english.DotNetContinuePrompt=Press OK to download and install.
-english.DotNetInstallError=Failed to install .NET 8 Runtime (code %1). Install manually: https://dotnet.microsoft.com/download/dotnet/8.0 then run setup again.
-english.DotNetLaunchError=Could not launch the .NET 8 Runtime installer. Install manually: https://dotnet.microsoft.com/download/dotnet/8.0 then run setup again.
-english.DotNetDownloadError=Failed to download .NET 8 Desktop Runtime (network error or SHA mismatch). Install manually: https://dotnet.microsoft.com/download/dotnet/8.0 then run setup again.
-chinesesimp.DotNetDownloadQuestion=此电脑尚未安装 .NET 8 桌面运行时。
-chinesesimp.DotNetDownloadDetail=安装程序将下载并安装 .NET 8 桌面运行时（约 55MB，需要联网）。
+english.DotNetInstallError=Failed to install .NET 10 Runtime (code %1). Install manually: https://dotnet.microsoft.com/download/dotnet/10.0 then run setup again.
+english.DotNetLaunchError=Could not launch the .NET 10 Runtime installer. Install manually: https://dotnet.microsoft.com/download/dotnet/10.0 then run setup again.
+english.DotNetDownloadError=Failed to download .NET 10 Desktop Runtime (network error or SHA mismatch). Install manually: https://dotnet.microsoft.com/download/dotnet/10.0 then run setup again.
+english.AspNetInstallWarning=Could not install ASP.NET Core Runtime 10 — the app still installs and prints normally, but "AI prints for you" (MCP) will not work. Install manually: https://dotnet.microsoft.com/download/dotnet/10.0 then reopen the app.
+chinesesimp.DotNetDownloadQuestion=此电脑尚未安装 .NET 10 桌面运行时。
+chinesesimp.DotNetDownloadDetail=安装程序将下载并安装 .NET 10 桌面运行时（约 72MB，需要联网）。
 chinesesimp.DotNetDownloadDetail2=您将看到 2 个进度步骤：(1) 下载（百分比条），(2) 安装（.NET 窗口显示进度）。完成前请不要关闭任何窗口。
 chinesesimp.DotNetContinuePrompt=点击“确定”开始下载并安装。
-chinesesimp.DotNetInstallError=安装 .NET 8 运行时失败（代码 %1）。请手动安装：https://dotnet.microsoft.com/download/dotnet/8.0 然后重新运行安装程序。
-chinesesimp.DotNetLaunchError=无法启动 .NET 8 运行时安装程序。请手动安装：https://dotnet.microsoft.com/download/dotnet/8.0 然后重新运行安装程序。
-chinesesimp.DotNetDownloadError=无法下载 .NET 8 桌面运行时（网络错误或校验不一致）。请手动安装：https://dotnet.microsoft.com/download/dotnet/8.0 然后重新运行安装程序。
-russian.DotNetDownloadQuestion=На этом компьютере не установлена среда выполнения .NET 8 Desktop Runtime.
-russian.DotNetDownloadDetail=Программа установки загрузит и установит .NET 8 Desktop Runtime (~55 МБ, требуется интернет).
+chinesesimp.DotNetInstallError=安装 .NET 10 运行时失败（代码 %1）。请手动安装：https://dotnet.microsoft.com/download/dotnet/10.0 然后重新运行安装程序。
+chinesesimp.DotNetLaunchError=无法启动 .NET 10 运行时安装程序。请手动安装：https://dotnet.microsoft.com/download/dotnet/10.0 然后重新运行安装程序。
+chinesesimp.DotNetDownloadError=无法下载 .NET 10 桌面运行时（网络错误或校验不一致）。请手动安装：https://dotnet.microsoft.com/download/dotnet/10.0 然后重新运行安装程序。
+chinesesimp.AspNetInstallWarning=无法安装 ASP.NET Core 运行时 10——应用仍可正常安装和打印，但“AI 代打”（MCP）功能将不可用。请手动安装：https://dotnet.microsoft.com/download/dotnet/10.0 然后重新打开应用。
+russian.DotNetDownloadQuestion=На этом компьютере не установлена среда выполнения .NET 10 Desktop Runtime.
+russian.DotNetDownloadDetail=Программа установки загрузит и установит .NET 10 Desktop Runtime (~72 МБ, требуется интернет).
 russian.DotNetDownloadDetail2=Вы увидите 2 этапа прогресса: (1) загрузка (полоса процентов), (2) установка (окно .NET показывает прогресс). НЕ закрывайте ни одно окно до завершения.
 russian.DotNetContinuePrompt=Нажмите OK, чтобы загрузить и установить.
-russian.DotNetInstallError=Не удалось установить .NET 8 Runtime (код %1). Установите вручную: https://dotnet.microsoft.com/download/dotnet/8.0 и запустите установку заново.
-russian.DotNetLaunchError=Не удалось запустить установщик .NET 8 Runtime. Установите вручную: https://dotnet.microsoft.com/download/dotnet/8.0 и запустите установку заново.
-russian.DotNetDownloadError=Не удалось загрузить .NET 8 Desktop Runtime (ошибка сети или несоответствие SHA). Установите вручную: https://dotnet.microsoft.com/download/dotnet/8.0 и запустите установку заново.
-japanese.DotNetDownloadQuestion=.NET 8 デスクトップ ランタイムがインストールされていません。
-japanese.DotNetDownloadDetail=セットアップが .NET 8 デスクトップ ランタイム（約55MB、インターネット接続が必要）をダウンロードしてインストールします。
+russian.DotNetInstallError=Не удалось установить .NET 10 Runtime (код %1). Установите вручную: https://dotnet.microsoft.com/download/dotnet/10.0 и запустите установку заново.
+russian.DotNetLaunchError=Не удалось запустить установщик .NET 10 Runtime. Установите вручную: https://dotnet.microsoft.com/download/dotnet/10.0 и запустите установку заново.
+russian.DotNetDownloadError=Не удалось загрузить .NET 10 Desktop Runtime (ошибка сети или несоответствие SHA). Установите вручную: https://dotnet.microsoft.com/download/dotnet/10.0 и запустите установку заново.
+russian.AspNetInstallWarning=Не удалось установить ASP.NET Core Runtime 10 — приложение устанавливается и печатает нормально, но функция «ИИ печатает за вас» (MCP) работать не будет. Установите вручную: https://dotnet.microsoft.com/download/dotnet/10.0 и откройте приложение заново.
+japanese.DotNetDownloadQuestion=.NET 10 デスクトップ ランタイムがインストールされていません。
+japanese.DotNetDownloadDetail=セットアップが .NET 10 デスクトップ ランタイム（約72MB、インターネット接続が必要）をダウンロードしてインストールします。
 japanese.DotNetDownloadDetail2=2つの進捗ステップが表示されます：(1) ダウンロード（パーセントバー）、(2) インストール（.NETウィンドウが進捗を表示）。完了するまでウィンドウを閉じないでください。
 japanese.DotNetContinuePrompt=[OK]を押してダウンロードとインストールを開始します。
-japanese.DotNetInstallError=.NET 8 ランタイムのインストールに失敗しました（コード %1）。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/8.0 の後、セットアップを再実行してください。
-japanese.DotNetLaunchError=.NET 8 ランタイムのインストーラーを起動できませんでした。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/8.0 の後、セットアップを再実行してください。
-japanese.DotNetDownloadError=.NET 8 デスクトップ ランタイムをダウンロードできませんでした（ネットワークエラーまたは SHA 不一致）。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/8.0 の後、セットアップを再実行してください。
+japanese.DotNetInstallError=.NET 10 ランタイムのインストールに失敗しました（コード %1）。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/10.0 の後、セットアップを再実行してください。
+japanese.DotNetLaunchError=.NET 10 ランタイムのインストーラーを起動できませんでした。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/10.0 の後、セットアップを再実行してください。
+japanese.DotNetDownloadError=.NET 10 デスクトップ ランタイムをダウンロードできませんでした（ネットワークエラーまたは SHA 不一致）。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/10.0 の後、セットアップを再実行してください。
+japanese.AspNetInstallWarning=ASP.NET Core ランタイム 10 をインストールできませんでした — アプリのインストールと印刷は正常に動作しますが、「AI による代行印刷」（MCP）は使用できません。手動でインストールしてください：https://dotnet.microsoft.com/download/dotnet/10.0 その後アプリを開き直してください。
 
 ; T2.8: tên menu chuột phải "In với Printonator" (dùng trong [Registry] — theo ngôn ngữ lúc cài).
 ShellMenuPrint=In với Printonator
@@ -164,64 +184,122 @@ end;
 
 // .NET Desktop Runtime (bản x64) KHÔNG gói trong installer — download on-demand từ dot.net lúc cài,
 // chỉ khi máy CHƯA có runtime. Máy đã có .NET Desktop 8/9/10 (app có RollForward=Major) → cài thẳng.
+// CẦN HAI GÓI: Desktop cho app UI, ASP.NET Core cho Printonator.Mcp (HTTP transport).
+// Bản Desktop KHÔNG chứa ASP.NET Core shared framework ⇒ thiếu gói thứ hai thì MCP chết lúc khởi động.
 const
-  DotNetRuntimeUrl    = 'https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/8.0.30/windowsdesktop-runtime-8.0.30-win-x64.exe';
-  DotNetRuntimeFile   = 'windowsdesktop-runtime-8.0.30-win-x64.exe';
+  DotNetRuntimeUrl    = 'https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe';
+  DotNetRuntimeFile   = 'windowsdesktop-runtime-10.0.16-win-x64.exe';
   // Bắt buộc khớp file thật trên CDN dot.net — release.yml verify hằng số này trước mỗi release.
-  DotNetRuntimeSha256 = '8bd710afa5de396c9eb2a3b68d00279b7b9aca372a2443e9acd4f48ffdef3f2d';
+  DotNetRuntimeSha256 = 'cb64d47d25e65b95d9a33acacabc8742bf432db2cc687e0642765566fc3a3fd3';
 
-// Kiểm tra đã có .NET Desktop Runtime hay chưa — đọc khoá release từ registry (cách chuẩn của .NET).
-// App có RollForward=Major → bất kỳ WindowsDesktop.App bản 8+ nào cũng chạy được, không cần bản cụ thể.
-function IsDotNet8Installed(): Boolean;
+  AspNetRuntimeUrl    = 'https://dotnetcli.blob.core.windows.net/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-win-x64.exe';
+  AspNetRuntimeFile   = 'aspnetcore-runtime-10.0.16-win-x64.exe';
+  AspNetRuntimeSha256 = 'd1e9bacc8bd5eed0dc246bc5cb612a5d3251edb0e3ef4cd7c9f5b4f27f6f8903';
+
+// Đọc danh sách version đã cài dưới một shared framework (vd Microsoft.WindowsDesktop.App).
+// Trả TRUE nếu có ÍT NHẤT MỘT version >= MinMajor — chỉ kiểm "khoá tồn tại" là SAI: máy chỉ có 6.0/7.0
+// vẫn trả true trong khi app không chạy được. MinMajor = 10 (app target net10.0).
+function HasRuntimeAtLeast(MinMajor: Integer; SubKey: String): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Major: Integer;
 begin
-  Result := RegKeyExists(HKLM,
-             'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App');
-  if Result then Exit;
-  Result := RegKeyExists(HKLM,
-             'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App');
+  Result := False;
+  if not RegGetValueNames(HKLM, SubKey, Names) then Exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    Major := StrToIntDef(Copy(Names[I], 1, Pos('.', Names[I] + '.') - 1), 0);
+    if Major >= MinMajor then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+// Hỗ trợ cả view x64 chuẩn lẫn WOW6432Node (máy 32-bit/registry ảo hoá).
+function HasSharedFramework(Name: String): Boolean;
+begin
+  Result := HasRuntimeAtLeast(10, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\' + Name);
+  if not Result then
+    Result := HasRuntimeAtLeast(10, 'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\sharedfx\' + Name);
+end;
+
+function IsDotNet10Installed(): Boolean;
+begin
+  Result := HasSharedFramework('Microsoft.WindowsDesktop.App');
+end;
+
+function IsAspNet10Installed(): Boolean;
+begin
+  Result := HasSharedFramework('Microsoft.AspNetCore.App');
+end;
+
+// Tải + cài một runtime; trả ResultCode, hoặc -1 nếu không tải/chạy được.
+function InstallRuntime(Url, FileName, Sha256: String): Integer;
+var
+  Exe: String;
+begin
+  Result := -1;
+  DownloadTemporaryFile(Url, FileName, Sha256, nil);
+  Exe := ExpandConstant('{tmp}\' + FileName);
+  // /passive → cửa sổ .NET installer HIỆN THỊ thanh tiến trình (user thấy đang tải/cài, không tưởng
+  // bị kẹt/lỗi). SW_SHOWNORMAL để cửa sổ hiện đúng foreground. /norestart để không khởi động lại máy
+  // giữa chừng. Lỗi cài runtime → CẢNH BÁO + link cài tay, KHÔNG abort (user có thể tự cài .NET sau;
+  // lỗi này không nên chặn cả quá trình cài app).
+  if Exec(Exe, '/install /passive /norestart', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Result) then
+  begin
+    if Result <> 0 then
+      MsgBox(FmtMessage(CustomMessage('DotNetInstallError'), [IntToStr(Result)]), mbError, MB_OK);
+  end
+  else
+  begin
+    MsgBox(CustomMessage('DotNetLaunchError'), mbError, MB_OK);
+    Result := -1;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var
-  RuntimeExe: String;
-  ResultCode: Integer;
 begin
-  // Cài .NET Desktop Runtime TRƯỚC khi cài app nếu thiếu. DownloadTemporaryFile tải về {tmp} (có
+  // Cài .NET runtime TRƯỚC khi cài app nếu thiếu. DownloadTemporaryFile tải về {tmp} (có
   // SHA-256 verify + progress bar trong setup); chạy ở ssInstall nên nếu abort thì chưa có file nào
   // được cài — không để lại nửa-cài. /VERYSILENT → skip (không hiện dialog giữa chừng).
-  if (CurStep = ssInstall) and (not IsDotNet8Installed()) then
+  if CurStep <> ssInstall then Exit;
+
+  if IsDotNet10Installed() and IsAspNet10Installed() then Exit;
+
+  if WizardSilent then
   begin
-    if WizardSilent then
+    Log('Printonator: máy thiếu .NET Desktop/ASP.NET Core Runtime — bỏ qua download trong chế độ silent (cần cài sẵn .NET).');
+    Exit;
+  end;
+
+  if MsgBox(CustomMessage('DotNetDownloadQuestion') + #13#10 +
+            CustomMessage('DotNetDownloadDetail') + #13#10 +
+            CustomMessage('DotNetDownloadDetail2') + #13#10 +
+            CustomMessage('DotNetContinuePrompt'),
+            mbInformation, MB_OKCANCEL) <> IDOK then
+    Abort();
+
+  try
+    if not IsDotNet10Installed() then
     begin
-      Log('Printonator: máy thiếu .NET Desktop Runtime — bỏ qua download trong chế độ silent (cần cài sẵn .NET).');
-      Exit;
+      // Thiếu Desktop Runtime = app UI KHÔNG chạy được → đây là lý do huỷ cài.
+      // InstallRuntime tự MsgBox lỗi (mã thoát / không chạy được) → dùng kết quả để quyết huỷ cài.
+      if InstallRuntime(DotNetRuntimeUrl, DotNetRuntimeFile, DotNetRuntimeSha256) <> 0 then
+        Abort();
     end;
 
-    if MsgBox(CustomMessage('DotNetDownloadQuestion') + #13#10 +
-              CustomMessage('DotNetDownloadDetail') + #13#10 +
-              CustomMessage('DotNetDownloadDetail2') + #13#10 +
-              CustomMessage('DotNetContinuePrompt'),
-              mbInformation, MB_OKCANCEL) <> IDOK then
-      Abort();
-
-    try
-      DownloadTemporaryFile(DotNetRuntimeUrl, DotNetRuntimeFile, DotNetRuntimeSha256, nil);
-      RuntimeExe := ExpandConstant('{tmp}\' + DotNetRuntimeFile);
-      // /passive → cửa sổ .NET installer HIỆN THỊ thanh tiến trình (user thấy đang tải/cài, không tưởng
-      // bị kẹt/lỗi). SW_SHOWNORMAL để cửa sổ hiện đúng foreground. /norestart để không khởi động lại máy
-      // giữa chừng. Lỗi cài runtime → CẢNH BÁO + link cài tay, KHÔNG abort (user có thể tự cài .NET sau;
-      // lỗi này không nên chặn cả quá trình cài app).
-      if Exec(RuntimeExe, '/install /passive /norestart', '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
-      begin
-        if ResultCode <> 0 then
-          MsgBox(FmtMessage(CustomMessage('DotNetInstallError'), [IntToStr(ResultCode)]),
-                 mbError, MB_OK);
-      end
-      else
-        MsgBox(CustomMessage('DotNetLaunchError'), mbError, MB_OK);
-    except
-      MsgBox(CustomMessage('DotNetDownloadError'), mbError, MB_OK);
-      Abort();
+    if not IsAspNet10Installed() then
+    begin
+      // Thiếu ASP.NET Core CHỈ làm hỏng phần "AI in giùm" (Printonator.Mcp yêu cầu framework này
+      // lúc khởi động, kể cả --stdio). App UI vẫn chạy bình thường ⇒ cảnh báo, KHÔNG huỷ cài.
+      if InstallRuntime(AspNetRuntimeUrl, AspNetRuntimeFile, AspNetRuntimeSha256) <> 0 then
+        MsgBox(CustomMessage('AspNetInstallWarning'), mbError, MB_OK);
     end;
+  except
+    MsgBox(CustomMessage('DotNetDownloadError'), mbError, MB_OK);
+    Abort();
   end;
 end;

@@ -33,7 +33,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Determine version
         id: ver
@@ -64,15 +64,22 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           # Stage fresh Release binaries vào setup\app
-          $bin = "src\Printonator.UI\bin\Release\net8.0-windows10.0.19041.0"
+          $bin = "src\Printonator.UI\bin\Release\net10.0-windows10.0.26100.0"
           New-Item -ItemType Directory -Force -Path "setup\app" | Out-Null
-          Copy-Item "$bin\Printonator.UI.exe","$bin\Printonator.UI.dll","$bin\Printonator.UI.pdb","$bin\Printonator.Core.dll","$bin\Printonator.Core.pdb","$bin\Printonator.Spool.dll","$bin\Printonator.Spool.pdb","$bin\Printonator.UI.runtimeconfig.json","$bin\Printonator.UI.deps.json","$bin\Microsoft.Windows.SDK.NET.dll","$bin\WinRT.Runtime.dll","$bin\System.Drawing.Common.dll" "setup\app\"
-          # MCP server standalone (AI client spawn trực tiếp) — 4 file entry point, cạnh Printonator.UI
-          $mcpsrc = "src\Printonator.Mcp\bin\Release\net8.0-windows10.0.19041.0"
+          Copy-Item "$bin\Printonator.UI.exe","$bin\Printonator.UI.dll","$bin\Printonator.UI.pdb","$bin\Printonator.Core.dll","$bin\Printonator.Core.pdb","$bin\Printonator.Spool.dll","$bin\Printonator.Spool.pdb","$bin\Printonator.UI.runtimeconfig.json","$bin\Printonator.UI.deps.json","$bin\Microsoft.Windows.SDK.NET.dll","$bin\WinRT.Runtime.dll" "setup\app\"
+          # MCP server standalone (AI client spawn trực tiếp) — copy CẢ thư mục output, không chỉ 4 file
+          # entry point: MCP cần ModelContextProtocol*.dll + Microsoft.Extensions.*.dll (deps.json liệt kê),
+          # thiếu chúng thì Mcp.exe chết ngay khi nạp assembly dù cài xong không báo lỗi gì.
+          $mcpsrc = "src\Printonator.Mcp\bin\Release\net10.0-windows10.0.26100.0"
+          Get-ChildItem "$mcpsrc\*.dll" | Where-Object { $_.Name -notin @("Printonator.Core.dll","Printonator.Spool.dll") } | Copy-Item -Destination "setup\app\"
           Copy-Item "$mcpsrc\Printonator.Mcp.exe","$mcpsrc\Printonator.Mcp.dll","$mcpsrc\Printonator.Mcp.runtimeconfig.json","$mcpsrc\Printonator.Mcp.deps.json" "setup\app\"
-          # Download .NET 8 Desktop Runtime (gitignored — chỉ để verify SHA ở bước kế)
+          # Inno cài app\*.dll nên runtimeconfig của UI và MCP cùng nằm cạnh nhau — kiểm tra ngay tại đây
+          if (-not (Test-Path "setup\app\ModelContextProtocol.dll")) { throw "Thiếu ModelContextProtocol.dll trong setup\app — MCP server sẽ không chạy" }
+          # Download .NET 10 runtimes (gitignored — chỉ để verify SHA ở bước kế, phải KHỚP version
+          # trong printonator.iss: 10.0.16; lệch version ⇒ bước verify đọc file không tồn tại ⇒ release fail)
           New-Item -ItemType Directory -Force -Path "setup\runtime" | Out-Null
-          Invoke-WebRequest -Uri "https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/8.0.30/windowsdesktop-runtime-8.0.30-win-x64.exe" -OutFile "setup\runtime\windowsdesktop-runtime-8.0.30-win-x64.exe"
+          Invoke-WebRequest -Uri "https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe" -OutFile "setup\runtime\windowsdesktop-runtime-10.0.16-win-x64.exe"
+          Invoke-WebRequest -Uri "https://dotnetcli.blob.core.windows.net/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-win-x64.exe" -OutFile "setup\runtime\aspnetcore-runtime-10.0.16-win-x64.exe"
           # Build với ISCC. LƯU Ý: dùng ${env:ProgramFiles(x86)} (cú pháp đúng) — $env:ProgramFiles(x86)
           # bị parse thành $env:ProgramFiles + "(x86)" → path "C:\Program Files(x86)" KHÔNG tồn tại → fail.
           # Ưu tiên choco shim trên PATH, fallback Program Files (x86) / Program Files.
@@ -84,18 +91,25 @@ jobs:
         env:
           MyAppVersion: ${{ steps.ver.outputs.VER }}
 
-      # Đồng bộ hằng số DotNetRuntimeSha256 trong printonator.iss với file thật trên CDN dot.net.
+      # Đồng bộ hằng số SHA trong printonator.iss với file thật trên CDN dot.net.
       # Nếu CDN đổi file → FAIL build (để lệch thì mọi lần cài máy thiếu .NET đều abort ở bước verify SHA).
       - name: Verify .NET runtime SHA-256 matches printonator.iss
         shell: bash
         run: |
-          HASH=$(sha256sum setup/runtime/windowsdesktop-runtime-8.0.30-win-x64.exe | cut -d' ' -f1)
-          EXPECTED="8bd710afa5de396c9eb2a3b68d00279b7b9aca372a2443e9acd4f48ffdef3f2d"
-          if [ "$HASH" != "$EXPECTED" ]; then
-            echo "Runtime SHA mismatch: $HASH (expected $EXPECTED) — cập nhật DotNetRuntimeSha256 trong printonator.iss"
-            exit 1
-          fi
-          echo "Runtime SHA OK: $HASH"
+          verify() {
+            local file="$1" expected="$2" const="$3"
+            local hash
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            if [ "$hash" != "$expected" ]; then
+              echo "SHA mismatch ($file): $hash (expected $expected) — cập nhật $const trong printonator.iss"
+              exit 1
+            fi
+            echo "SHA OK ($file): $hash"
+          }
+          verify setup/runtime/windowsdesktop-runtime-10.0.16-win-x64.exe \
+                 "cb64d47d25e65b95d9a33acacabc8742bf432db2cc687e0642765566fc3a3fd3" DotNetRuntimeSha256
+          verify setup/runtime/aspnetcore-runtime-10.0.16-win-x64.exe \
+                 "d1e9bacc8bd5eed0dc246bc5cb612a5d3251edb0e3ef4cd7c9f5b4f27f6f8903" AspNetRuntimeSha256
 
       - name: Compute SHA-256
         id: sha
