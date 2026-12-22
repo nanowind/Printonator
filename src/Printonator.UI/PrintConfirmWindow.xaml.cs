@@ -1,4 +1,5 @@
 using System.Windows;
+using Printonator.Core;
 using Printonator.Core.Models;
 using Printonator.UI.Localization;
 
@@ -19,18 +20,37 @@ public partial class PrintConfirmWindow : Window
     }
 
     /// <summary>Ước tính tổng số TỜ in (page×copies, chia cho PagesPerSheet). "Ước tính" vì một số loại
-    /// file (Office) chưa có page count chính xác — chỉ đếm trang đã nắm được.</summary>
+    /// file (Office) chưa có page count chính xác.
+    /// LÔ CHƯA BIẾT SỐ TRANG thì tính ngân sách bảo thủ <see cref="PrintQueue.UnknownPageBudget"/> chứ
+    /// KHÔNG phải 1 — nếu tính 1, lô 60 file TXT/CSV (PageCount 0) ước ra 60 tờ, lọt cổng xác nhận 100 tờ
+    /// rồi in vài trăm tờ mà không hỏi. Cùng ngữ nghĩa với quota của PrintGuard.</summary>
     public static int EstimateSheets(IEnumerable<PrintJob> jobs)
     {
         var total = 0;
         foreach (var j in jobs)
         {
-            var pages = j.ResolvePhysicalPages();
-            var perCopy = pages.IsSuccess ? Math.Max(pages.Value!.Length, 1) : Math.Max(j.PageCount, 1);
             var copies = Math.Max(j.Config.Copies, 1);
             var perSheet = Math.Max(j.Config.PagesPerSheet, 1);
-            var sheets = (int)Math.Ceiling((double)perCopy * copies / perSheet);
-            total += sheets;
+
+            int perCopy;
+            var wholeDocument = string.IsNullOrWhiteSpace(j.Config.PageRange)
+                                || j.Config.PageRange.Equals("All", StringComparison.OrdinalIgnoreCase);
+
+            if (j.PageCount <= 0 && wholeDocument)
+            {
+                // Chưa biết số trang + in cả file → chính xác là "không biết", dùng ngân sách bảo thủ
+                // (cùng ngân sách quota của PrintGuard) thay vì 1 tờ — nếu không, lô lớn lọt cổng xác nhận.
+                perCopy = PrintQueue.UnknownPageBudget;
+            }
+            else
+            {
+                var pages = j.ResolvePhysicalPages();
+                perCopy = pages.IsSuccess
+                    ? Math.Max(pages.Value!.Length, 1)
+                    : Math.Max(j.PageCount, PrintQueue.UnknownPageBudget);
+            }
+
+            total += (int)Math.Ceiling((double)perCopy * copies / perSheet);
         }
         return total;
     }

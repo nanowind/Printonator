@@ -358,6 +358,9 @@ public sealed class PrintJob
     public JobState State { get; internal set; } = JobState.Queued;
 
     /// <summary>Chuỗi hiển thị trạng thái cho UI (✓ khi Done) — tránh binding TwoWay vào thuộc tính read-only.</summary>
+    /// <summary>Nhãn trạng thái hiển thị — ĐÃ BỊ THAY bằng <c>Printonator.UI.StateLabels.Text(job.State)</c>:
+    /// Core không giữ bảng chữ theo ngôn ngữ, và enum thô ("Queued/Converting") không phải tiếng người.
+    /// Giữ property này làm nhãn kỹ thuật cho log/test (không dùng trong XAML nữa).</summary>
     public string StateText => State == JobState.Done ? "✓ Done" : State.ToString();
 
     // Thuộc tính phẳng cho sort theo cột "Settings" (ListCollectionView không resolve path lồng "Config.Copies")

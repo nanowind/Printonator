@@ -107,13 +107,14 @@ public sealed class FooterController
 
     public void UpdateFooter()
     {
+        // % tính trên CẢ lô: chia theo số job ĐÃ BẮT ĐẦU làm thanh tiến trình nhảy 100% khi file đầu
+        // xong (39 file còn Queued) rồi tụt về 50%, 66% — người dùng thấy tiến trình lùi.
         var total = _queue.Jobs.Count;
         var done = _queue.Jobs.Count(j => j.State == JobState.Done);
         var err = _queue.Jobs.Count(j => j.State == JobState.Error);
         _footerStats.Text = L10n.F(Keys.Main.FooterStatsFormat, total, done, err);
 
-        var inRun = _queue.Jobs.Count(j => j.State is not JobState.Queued and not JobState.AwaitingApproval);
-        var percent = inRun > 0 ? (int)(done * 100.0 / inRun) : 0;
+        var percent = total > 0 ? (int)((done + err) * 100.0 / total) : 0;
         _footerProgress.Value = Math.Clamp(percent, 0, 100);
         _progressText.Text = L10n.F(Keys.Main.FooterProgressFormat, percent);
         _taskbarInfo.ProgressValue = percent / 100.0;
@@ -185,9 +186,13 @@ public sealed class FooterController
 
     public void ShowBanner(string? code, string message, string detail)
     {
-        _errorBannerText.Text = detail.Length > 0
-            ? L10n.F(Keys.Main.BannerErrorFormat, message, detail)
-            : message;
+        // Mã lỗi PHẢI hiện cho người dùng: đó là thứ họ đọc lại được cho hỗ trợ, và là một nửa lý do
+        // sản phẩm tồn tại ("lỗi không bao giờ bị nuốt"). Thiếu code → banner chỉ có message.
+        _errorBannerText.Text = code is { Length: > 0 }
+            ? (detail.Length > 0
+                ? L10n.F(Keys.Main.BannerErrorFormat, message, detail, code)
+                : L10n.F(Keys.Main.BannerErrorCodeFormat, message, code))
+            : (detail.Length > 0 ? $"{message}  ({detail})" : message);
         _retryBtn.Content = null;
         _retryBtn.Visibility = Visibility.Collapsed;
 

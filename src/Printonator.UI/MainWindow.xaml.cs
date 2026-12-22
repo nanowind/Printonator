@@ -185,6 +185,7 @@ public partial class MainWindow : Window
         _queue.MaxRetries = 2;
         InitWatchFolders();   // T2.6: theo dõi thư mục lưu từ lần chạy trước
         _ = CheckForUpdatesSilentAsync();   // kiểm tra bản mới nền khi app mở — thông báo vào bell nếu có
+        SeedTestFilesIfRequested();         // test hook PRINTONATOR_TEST_SEED — seed hàng đợi tất định
         SeedTestApprovalIfRequested();      // test hook PRINTONATOR_TEST_APPROVAL=1 — chỉ khi env set, không ảnh hưởng production
         UpdateApprovalBar();                // trạng thái duyệt ban đầu (job Mcp khôi phục / test seed)
         await Task.CompletedTask;
@@ -204,6 +205,23 @@ public partial class MainWindow : Window
                 _watchService.StartWatch(cfg.Folder);
         }
         catch { _watchService = null; }
+    }
+
+    /// <summary>
+    /// Test hook: PRINTONATOR_TEST_SEED="path1;path2" → thêm đúng các file đó vào hàng đợi lúc khởi
+    /// động (như user kéo thả). Dùng cho UI test: paste qua clipboard phụ thuộc focus/STA của test-host
+    /// nên flaky; seed qua env là đường tất định, CHỈ chạy khi env set.
+    /// </summary>
+    private void SeedTestFilesIfRequested()
+    {
+        var raw = Environment.GetEnvironmentVariable("PRINTONATOR_TEST_SEED");
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        var paths = raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                       .Where(File.Exists)
+                       .ToList();
+        if (paths.Count == 0) return;
+        try { AddFiles(paths); }
+        catch { /* test seed lỗi — bỏ qua, không làm hỏng app */ }
     }
 
     /// <summary>
@@ -1023,10 +1041,11 @@ public partial class MainWindow : Window
         return cfg;
     }
 
-    private void AddFiles(IEnumerable<string> paths, string? toast = null)
+    private List<PrintJob> AddFiles(IEnumerable<string> paths, string? toast = null)
     {
         var added = 0;
         var dup = 0;
+        var jobsAdded = new List<PrintJob>();
         foreach (var p in paths)
         {
             try
@@ -1035,13 +1054,15 @@ public partial class MainWindow : Window
                 // Dedup: cùng file (path không phân biệt hoa thường) đã có trong danh sách → KHÔNG tạo row 2
                 if (_queue.Jobs.Any(j => j.FilePath.Equals(p, StringComparison.OrdinalIgnoreCase))) { dup++; continue; }
                 var fmt = Path.GetExtension(p).TrimStart('.').ToUpperInvariant();
-                _queue.AddOnly(new PrintJob
+                var job = new PrintJob
                 {
                     FilePath = p,
                     FileName = Path.GetFileName(p),
                     Format = fmt,
                     Config = DefaultConfigFor(DefaultPaperFor(fmt)),
-                });   // thêm nhưng không tự in — user bấm Print mới in
+                };
+                _queue.AddOnly(job);   // thêm nhưng không tự in — user bấm Print mới in
+                jobsAdded.Add(job);
                 added++;
             }
             catch (Exception ex)
@@ -1060,16 +1081,24 @@ public partial class MainWindow : Window
         {
             ShowToast(L10n.F(Keys.Toast.NoDuplicates, dup));
         }
+        return jobsAdded;
     }
 
     // ===== Shell context menu (T2.8) — public wrapper cho App.OnStartup (instance 1 nhận file từ shell) =====
     /// <summary>Thêm file từ shell (menu chuột phải / open-with). Đã lọc tồn tại + bỏ cờ "--print" ở App.</summary>
-    public void AddFilesFromExternal(IEnumerable<string> paths, string source) => AddFiles(paths.ToList(), source);
+    /// <summary>Thêm file từ shell (chuột phải / cold start). Trả về CHÍNH các job vừa thêm —
+    /// đường <c>--print</c> chỉ được in chúng, không được in cả hàng đợi (file user đã xếp sẵn
+    /// từ trước, kể cả hàng đợi khôi phục từ queue.json).</summary>
+    public IReadOnlyList<PrintJob> AddFilesFromExternal(IEnumerable<string> paths, string source)
+        => AddFiles(paths.ToList(), source);
 
-    /// <summary>In ngay các file vừa thêm từ shell (khi có cờ --print) — đường thực thi chung với nút Print.</summary>
-    public void PrintAddedFromExternal()
+    /// <summary>In ngay các file vừa thêm từ shell (khi có cờ --print) — đường thực thi chung với nút Print.
+    /// CHỈ in job vừa thêm: trước đây lọc mọi job Queued nên chuột phải 1 PDF khi hàng đợi còn file
+    /// sẽ in cả hàng đợi ra giấy.</summary>
+    public void PrintAddedFromExternal(IEnumerable<PrintJob> addedJobs)
     {
-        var jobs = _queue.Jobs.Where(j => j.State == JobState.Queued).ToList();
+        var ids = addedJobs.Select(j => j.Id).ToHashSet();
+        var jobs = _queue.Jobs.Where(j => ids.Contains(j.Id) && j.State == JobState.Queued).ToList();
         if (jobs.Count > 0) StartPrintBatch(jobs, L10n.S(Keys.Shell.PrintTaskName));
     }
 
@@ -1459,17 +1488,22 @@ public partial class MainWindow : Window
             // T2.7: job về trạng thái cuối (Done/Error/Cancelled) → ghi lịch sử in (im lặng nếu lỗi lưu)
             if ((job.State is JobState.Done or JobState.Error or JobState.Cancelled) && job.FinishedAt is not null)
             {
-                try
+                // Ghi NỀN: HistoryStore.Append đọc + parse + ghi lại toàn bộ file (tới 1000 entry)
+                // cho MỖI job — chạy trong BeginInvoke là chặn UI 50 lần khi in lô 50 file.
+                var entry = new HistoryEntry(job.FileName, job.FilePath, job.State, job.Error?.Code,
+                    job.FinishedAt.Value, job.StartedAt, job.Config.Copies, job.PageCount, job.Source);
+                var watchDone = job.Source == JobSource.WatchFolder && job.State == JobState.Done;
+                var fileName = job.FileName;
+                _ = Task.Run(() =>
                 {
-                    HistoryStore.Append(new HistoryEntry(job.FileName, job.FilePath, job.State, job.Error?.Code,
-                            job.FinishedAt.Value, job.StartedAt, job.Config.Copies, job.PageCount, job.Source));
-                    // Printing server: máy dùng chung — báo 1 file in xong ngay lập tức (không chờ cả lô).
-                    if (job.Source == JobSource.WatchFolder && job.State == JobState.Done)
-                        AddNotification(NotificationKind.Done,
-                                L10n.F(Keys.Watch.PrintedTitle, job.FileName),
-                                L10n.F(Keys.Watch.PrintedDetail, DateTime.Now.ToString("HH:mm")));
-                }
-                catch { /* lưu lịch sử lỗi (disk full, file bị khóa...) — không làm hỏng vòng đời job */ }
+                    try { HistoryStore.Append(entry); }
+                    catch { /* lưu lịch sử lỗi (disk full, file bị khóa...) — không làm hỏng vòng đời job */ }
+                });
+                // Printing server: máy dùng chung — báo 1 file in xong ngay lập tức (không chờ cả lô).
+                if (watchDone)
+                    AddNotification(NotificationKind.Done,
+                            L10n.F(Keys.Watch.PrintedTitle, fileName),
+                            L10n.F(Keys.Watch.PrintedDetail, DateTime.Now.ToString("HH:mm")));
             }
             // Máy chung tự động: job watch in xong → GỠ NGAY khỏi hàng đợi (không ở lại vô hạn,
             // không chặn dedup file in lại). Job người dùng KHÔNG bị xóa — popup 'In xong' quyết.
@@ -1615,16 +1649,28 @@ public partial class MainWindow : Window
         // Dọn MỒ CÔI chỉ do app này tạo: headless Chrome/Edge/msedgewebview2 mà engine in spawn
         // (đăng ký PID vào BrowserPrintEngine.SpawnedBrowserPids). KHÔNG quét mù theo tên —
         // tránh giết tab/browser THẬT của user. Dọn đúng PID → máy user không bị nặng vì orphan.
-        foreach (var pid in BrowserPrintEngine.SpawnedBrowserPids.ToList())
+        foreach (var pid in BrowserPrintEngine.SpawnedBrowserPids.Keys.ToList())
         {
-            try { KillProcess(Process.GetProcessById(pid)); }
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                // PID có thể đã bị Windows tái sử dụng cho process KHÁC từ lâu → chỉ kill khi tên
+                // vẫn là browser headless (chrome/msedge) và process còn sống.
+                var name = p.ProcessName;
+                if (!name.Equals("chrome", StringComparison.OrdinalIgnoreCase)
+                    && !name.Equals("msedge", StringComparison.OrdinalIgnoreCase)
+                    && !name.Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase)) continue;
+                KillProcess(p);
+            }
             catch { }
         }
         BrowserPrintEngine.SpawnedBrowserPids.Clear();
 
         static void KillProcess(Process p)
         {
-            try { p.Kill(entireProcessTree: true); p.WaitForExit(3000); } catch { }
+            // KHÔNG entireProcessTree: cây của headless browser dùng user-data-dir riêng, nhưng nếu PID
+            // bị tái sử dụng cho browser THẬT của user thì kill cả cây sẽ đóng tab đang làm việc.
+            try { p.Kill(); p.WaitForExit(3000); } catch { }
         }
     }
 
@@ -1874,6 +1920,16 @@ public sealed class FolderLeafConverter : System.Windows.Data.IValueConverter
         }
         return L10n.S(Keys.Main.FolderLeafFallback);
     }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+        => throw new NotSupportedException();
+}
+/// <summary>Nhãn trạng thái job → chuỗi đã dịch (State.Queued/Done/...). Thay cho PrintJob.StateText,
+/// vốn trả tên enum thô nên UI 5 ngôn ngữ hiện "Queued/Converting/Spooling" bằng tiếng Anh.</summary>
+public sealed class StateLabelConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+        => value is Printonator.Core.Models.JobState st ? StateLabels.Text(st) : "";
 
     public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
         => throw new NotSupportedException();

@@ -56,7 +56,8 @@ public partial class App : Application
     }
 
     /// <summary>Nhận paths từ shell (instance 2 qua pipe, hoặc cold start qua e.Args) → thêm vào danh sách +
-    /// in ngay nếu có cờ "--print". Dispatch qua Dispatcher vì window phải sẵn sàng trước khi thêm file.</summary>
+    /// in ngay nếu có cờ "--print". Dispatch qua Dispatcher vì window phải sẵn sàng trước khi thêm file.
+    /// CHỈ in các job vừa thêm — in cả hàng đợi là in nhầm giấy (xem PrintAddedFromExternal).</summary>
     private static void HandleIncomingPaths(string joined)
     {
         Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -65,9 +66,9 @@ public partial class App : Application
             var parts = (joined ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var files = parts.Where(p => p != "--print" && File.Exists(p)).ToList();
             if (files.Count == 0) return;
-            main.AddFilesFromExternal(files, L10n.S(Keys.Shell.PrintTaskName));
+            var added = main.AddFilesFromExternal(files, L10n.S(Keys.Shell.PrintTaskName));
             if (parts.Any(p => p == "--print"))
-                main.PrintAddedFromExternal();
+                main.PrintAddedFromExternal(added);
         });
     }
 }

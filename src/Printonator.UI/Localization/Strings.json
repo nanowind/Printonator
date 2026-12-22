@@ -20,6 +20,7 @@
       "Main.PrinterStatusReady",
       "Main.PrinterStatusWithDetail",
       "Main.BannerErrorFormat",
+      "Main.BannerErrorCodeFormat",
       "Main.CtxOpenPlural",
       "Main.CtxEditPlural",
       "Main.CtxPrintPlural",
@@ -104,7 +105,8 @@
       "Cover.TotalRowFormat",
       "Cover.SheetsTotalFormat",
       "Cover.MixedPrintersListFormat",
-      "Summary.PagesPerSheet"
+      "Summary.PagesPerSheet",
+      "State.Queued"
     ]
   },
   "vi": {
@@ -143,7 +145,8 @@
     "Main.PrinterStatusWithDetail": "{0} — {1}",
     "Main.BannerCloseTooltip": "Đóng thông báo",
     "Main.BannerRetryButton": "Thử kết nối lại",
-    "Main.BannerErrorFormat": "{0}  ({1})",
+    "Main.BannerErrorFormat": "{0} [{2}]  ({1})",
+    "Main.BannerErrorCodeFormat": "{0}  [{1}]",
     "Main.SelectAllTooltip": "Chọn tất cả / bỏ chọn tất cả",
     "Main.ColName": "Tên",
     "Main.ColPages": "Số trang",
@@ -574,7 +577,16 @@
     "Summary.Merge": "gộp",
     "Summary.Watermark": "dấu mờ",
     "Summary.PaperAsDocument": "khổ gốc",
-    "Summary.PagesPerSheet": "{0}-tr/tờ"
+    "Summary.PagesPerSheet": "{0}-tr/tờ",
+    "State.Queued": "Đang chờ",
+    "State.AwaitingApproval": "Chờ duyệt",
+    "State.Converting": "Đang dựng bản in",
+    "State.Spooling": "Đang gửi máy in",
+    "State.Done": "✓ Xong",
+    "State.Error": "Lỗi",
+    "State.Cancelled": "Đã hủy",
+    "Preset.DeleteFailed": "Không xóa được — file cấu hình đang bận (ứng dụng khác đang dùng). Thử lại.",
+    "Settings.ProfileDeleteFailed": "Không xóa được profile \"{0}\" — file cấu hình đang bận. Thử lại."
   },
   "en": {
     "Common.ApplyButton": "Apply",
@@ -612,7 +624,8 @@
     "Main.PrinterStatusWithDetail": "{0} — {1}",
     "Main.BannerCloseTooltip": "Close notification",
     "Main.BannerRetryButton": "Retry connection",
-    "Main.BannerErrorFormat": "{0}  ({1})",
+    "Main.BannerErrorFormat": "{0} [{2}]  ({1})",
+    "Main.BannerErrorCodeFormat": "{0}  [{1}]",
     "Main.SelectAllTooltip": "Select all / deselect all",
     "Main.ColName": "Name",
     "Main.ColPages": "Pages",
@@ -1043,7 +1056,16 @@
     "Summary.Merge": "merged",
     "Summary.Watermark": "watermark",
     "Summary.PaperAsDocument": "paper per file",
-    "Summary.PagesPerSheet": "{0}/sheet"
+    "Summary.PagesPerSheet": "{0}/sheet",
+    "State.Queued": "Queued",
+    "State.AwaitingApproval": "Awaiting approval",
+    "State.Converting": "Preparing",
+    "State.Spooling": "Sending to printer",
+    "State.Done": "✓ Done",
+    "State.Error": "Error",
+    "State.Cancelled": "Cancelled",
+    "Preset.DeleteFailed": "Could not delete — the settings file is busy (another process is using it). Try again.",
+    "Settings.ProfileDeleteFailed": "Could not delete profile \"{0}\" — the settings file is busy. Try again."
   },
   "zh": {
     "Common.ApplyButton": "应用",
@@ -1081,7 +1103,8 @@
     "Main.PrinterStatusWithDetail": "{0} — {1}",
     "Main.BannerCloseTooltip": "关闭通知",
     "Main.BannerRetryButton": "重试连接",
-    "Main.BannerErrorFormat": "{0}  （{1}）",
+    "Main.BannerErrorFormat": "{0} [{2}] （{1}）",
+    "Main.BannerErrorCodeFormat": "{0} ［{1}］",
     "Main.SelectAllTooltip": "全选 / 取消全选",
     "Main.ColName": "名称",
     "Main.ColPages": "页数",
@@ -1512,7 +1535,16 @@
     "Summary.Merge": "合并",
     "Summary.Watermark": "水印",
     "Summary.PaperAsDocument": "按原稿纸张",
-    "Summary.PagesPerSheet": "{0}页/张"
+    "Summary.PagesPerSheet": "{0}页/张",
+    "State.Queued": "等待中",
+    "State.AwaitingApproval": "等待批准",
+    "State.Converting": "正在生成",
+    "State.Spooling": "正在发送到打印机",
+    "State.Done": "✓ 完成",
+    "State.Error": "错误",
+    "State.Cancelled": "已取消",
+    "Preset.DeleteFailed": "无法删除——配置文件正被占用（其他程序正在使用）。请重试。",
+    "Settings.ProfileDeleteFailed": "无法删除配置文件“{0}”——配置文件正被占用。请重试。"
   },
   "ru": {
     "Common.ApplyButton": "Применить",
@@ -1550,7 +1582,8 @@
     "Main.PrinterStatusWithDetail": "{0} — {1}",
     "Main.BannerCloseTooltip": "Закрыть уведомление",
     "Main.BannerRetryButton": "Повторить соединение",
-    "Main.BannerErrorFormat": "{0}  ({1})",
+    "Main.BannerErrorFormat": "{0} [{2}]  ({1})",
+    "Main.BannerErrorCodeFormat": "{0}  [{1}]",
     "Main.SelectAllTooltip": "Выбрать всё / снять выбор",
     "Main.ColName": "Имя",
     "Main.ColPages": "Страниц",
@@ -1981,7 +2014,16 @@
     "Summary.Merge": "объединено",
     "Summary.Watermark": "водяной знак",
     "Summary.PaperAsDocument": "бумага по файлу",
-    "Summary.PagesPerSheet": "{0} стр./лист"
+    "Summary.PagesPerSheet": "{0} стр./лист",
+    "State.Queued": "В очереди",
+    "State.AwaitingApproval": "Ожидает подтверждения",
+    "State.Converting": "Подготовка",
+    "State.Spooling": "Отправка на принтер",
+    "State.Done": "✓ Готово",
+    "State.Error": "Ошибка",
+    "State.Cancelled": "Отменено",
+    "Preset.DeleteFailed": "Не удалось удалить — файл настроек занят другим процессом. Повторите попытку.",
+    "Settings.ProfileDeleteFailed": "Не удалось удалить профиль \"{0}\" — файл настроек занят. Повторите попытку."
   },
   "ja": {
     "Common.ApplyButton": "適用",
@@ -2019,7 +2061,8 @@
     "Main.PrinterStatusWithDetail": "{0} — {1}",
     "Main.BannerCloseTooltip": "通知を閉じる",
     "Main.BannerRetryButton": "接続を再試行",
-    "Main.BannerErrorFormat": "{0}  （{1}）",
+    "Main.BannerErrorFormat": "{0} [{2}] （{1}）",
+    "Main.BannerErrorCodeFormat": "{0} ［{1}］",
     "Main.SelectAllTooltip": "すべて選択 / 選択解除",
     "Main.ColName": "名前",
     "Main.ColPages": "ページ数",
@@ -2450,6 +2493,15 @@
     "Summary.Merge": "結合",
     "Summary.Watermark": "透かし",
     "Summary.PaperAsDocument": "原稿の用紙",
-    "Summary.PagesPerSheet": "{0}ページ/枚"
+    "Summary.PagesPerSheet": "{0}ページ/枚",
+    "State.Queued": "待機中",
+    "State.AwaitingApproval": "承認待ち",
+    "State.Converting": "作成中",
+    "State.Spooling": "プリンターへ送信中",
+    "State.Done": "✓ 完了",
+    "State.Error": "エラー",
+    "State.Cancelled": "キャンセル済み",
+    "Preset.DeleteFailed": "削除できませんでした — 設定ファイルが使用中です。もう一度お試しください。",
+    "Settings.ProfileDeleteFailed": "プロファイル「{0}」を削除できませんでした — 設定ファイルが使用中です。もう一度お試しください。"
   }
 }

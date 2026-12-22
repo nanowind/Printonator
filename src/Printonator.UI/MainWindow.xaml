@@ -14,6 +14,7 @@
     <Window.Resources>
         <!-- Converters dùng riêng MainWindow (palette + RoundedBtn/GhostBtn đã chuyển lên App.Resources) -->
         <ui:FolderLeafConverter x:Key="FolderLeaf"/>
+        <ui:StateLabelConverter x:Key="StateLabel"/>
         <!-- Nút ⚙/🖨 inline mỗi hàng dropdown máy in: tròn, hover rõ, không chiếm chỗ như nút thường -->
         <Style x:Key="PrinterCmdBtn" TargetType="Button">
             <Setter Property="Width" Value="24"/>
@@ -895,8 +896,8 @@
                                         </Style>
                                     </Border.Style>
 <TextBlock FontSize="11" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"
-                                           Text="{Binding StateText}"
-                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding StateText}">
+                                           Text="{Binding State, Converter={StaticResource StateLabel}}"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding State, Converter={StaticResource StateLabel}}">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>

@@ -185,6 +185,9 @@ public static class Keys
         public const string AddFilesButton = "Main.AddFilesButton";
         public const string BannerCloseTooltip = "Main.BannerCloseTooltip";
         public const string BannerErrorFormat = "Main.BannerErrorFormat";
+
+        /// <summary>Banner không có chi tiết: "{message} [{code}]" — mã lỗi luôn hiện để người dùng đọc lại.</summary>
+        public const string BannerErrorCodeFormat = "Main.BannerErrorCodeFormat";
         public const string BannerRetryButton = "Main.BannerRetryButton";
         public const string BulkCountFormat = "Main.BulkCountFormat";
         public const string BulkFullText = "Main.BulkFullText";
@@ -356,6 +359,9 @@ public static class Keys
         public const string NoneSelected = "Preset.NoneSelected";
         public const string EmptyList = "Preset.EmptyList";
         public const string Deleted = "Preset.Deleted";
+
+        /// <summary>Xoá preset THẤT BẠI (file cấu hình bị tiến trình khác giữ) — không được báo "đã xoá".</summary>
+        public const string DeleteFailed = "Preset.DeleteFailed";
         public const string Renamed = "Preset.Renamed";
         public const string Applied = "Preset.Applied";
         public const string NoProfileButton = "Preset.NoProfileButton";
@@ -441,6 +447,9 @@ public static class Keys
         public const string PrinterNotSelectedHint = "Settings.PrinterNotSelectedHint";
         public const string ProfileComboTooltip = "Settings.ProfileComboTooltip";
         public const string ProfileDeleted = "Settings.ProfileDeleted";
+
+        /// <summary>Xoá profile THẤT BẠI (file cấu hình bị tiến trình khác giữ).</summary>
+        public const string ProfileDeleteFailed = "Settings.ProfileDeleteFailed";
         public const string ProfileEmptyNameError = "Settings.ProfileEmptyNameError";
         public const string ProfileNameTooltip = "Settings.ProfileNameTooltip";
         public const string ProfileNone = "Settings.ProfileNone";
@@ -480,6 +489,18 @@ public static class Keys
     {
         public const string MenuText = "Shell.MenuText";
         public const string PrintTaskName = "Shell.PrintTaskName";
+    }
+
+    /// <summary>Nhãn trạng thái job trên bảng in (thay cho tên enum thô).</summary>
+    public static class State
+    {
+        public const string Queued = "State.Queued";
+        public const string AwaitingApproval = "State.AwaitingApproval";
+        public const string Converting = "State.Converting";
+        public const string Spooling = "State.Spooling";
+        public const string Done = "State.Done";
+        public const string Error = "State.Error";
+        public const string Cancelled = "State.Cancelled";
     }
 
     public static class Summary
