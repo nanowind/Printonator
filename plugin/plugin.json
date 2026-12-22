@@ -1,6 +1,6 @@
 {
   "name": "printonator-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Printonator MCP — AI in file giùm (liệt kê máy in, tự chọn máy, in hàng loạt word/excel/ppt, từ chối job, tra cứu mã lỗi). Kèm skill printonator-mcp.",
   "author": "Printonator",
   "repository": "https://github.com/scraw/Printonator",
