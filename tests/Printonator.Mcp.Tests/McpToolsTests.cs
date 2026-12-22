@@ -148,6 +148,47 @@ public class McpToolsTests
         Assert.True(result.ContainsKey("maxCopiesPerFile"));
     }
 
+    // ============ Guard ĐƯỜNG DẪN của print_files ============
+
+    /// <summary>
+    /// UNC path phải bị chặn Ở TẦNG TOOL, trả {ok:false, error:{code:UNSUPPORTED_FORMAT}} — trước đây
+    /// guard chỉ kiểm máy in nên AI in được cả thư mục user. Quan trọng: kiểm phải chạy TRƯỚC
+    /// File.Exists, vì File.Exists("\\\\attacker\\share\\x") đã bắn SMB/NTLM ra ngoài.
+    /// Shape khẳng định trên JSON ĐÃ serialize — đúng thứ client MCP nhận.
+    /// </summary>
+    [Fact]
+    public async Task PrintFiles_RejectsUncPath()
+    {
+        var result = await PrintTools.PrintFiles([@"\\attacker\share\x.pdf"]);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(result);
+        Assert.Contains("\"ok\":false", json);
+        Assert.Contains(ErrorCodes.UnsupportedFormat, json);
+    }
+
+    /// <summary>
+    /// File ngoài PRINTONATOR_ALLOWED_ROOTS phải bị từ chối PRINTER_NO_PERMISSION.
+    ///
+    /// KHÔNG test được ở tầng tool trong tiến trình test: <c>AppServices.GuardConfig</c> là
+    /// <c>static readonly</c> nạp MỘT LẦN ở lần chạm AppServices đầu tiên (các test khác đã chạm),
+    /// nên đặt env PRINTONATOR_ALLOWED_ROOTS sau đó không đổi được cấu hình đang dùng. Không có
+    /// seam test-only để thay guard → kiểm thẳng <c>McpGuardConfig.ValidatePath</c> (public), đúng
+    /// hàm mà BuildAndQueue gọi trước File.Exists.
+    /// </summary>
+    [Fact]
+    public void PrintFiles_RejectsPathOutsideAllowedRoots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "printonator-mcproot-" + Guid.NewGuid().ToString("N"));
+        var cfg = new Printonator.Core.Safety.McpGuardConfig { AllowedRoots = [root] };
+
+        // NGOÀI gốc → chặn; TRONG gốc → cho qua (không chặn oan).
+        var outside = Path.Combine(Path.GetTempPath(), "khac", "x.pdf");
+        var inside = Path.Combine(root, "x.pdf");
+
+        Assert.Equal(ErrorCodes.PrinterNoPermission, cfg.ValidatePath(outside)?.Code);
+        Assert.Null(cfg.ValidatePath(inside));
+    }
+
     // ============ print_files khi RequireApprove=true (mặc định) ============
 
     /// <summary>

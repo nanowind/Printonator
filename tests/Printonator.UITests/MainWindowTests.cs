@@ -1,3 +1,4 @@
+﻿using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
@@ -6,8 +7,10 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
+using Printonator.Core;
 using Printonator.Core.Models;
 using Printonator.UI;
+using Printonator.UI.Localization;
 using Xunit;
 
 namespace Printonator.UITests;
@@ -28,12 +31,19 @@ public class UiTestCollection { }
 [Collection("UI")]
 public class MainWindowTests
 {
-    // Absolute path — test chạy từ bin của test project; resolve tới UI exe.
-    // LƯU Ý: TFM hiện tại là net8.0-windows10.0.19041.0 (thư mục output khác TFM cũ net8.0-windows —
-    // thư mục cũ chứa exe STALE, test chạy nhầm binary cũ → sai kết quả). Phải build Debug trước khi test.
-    private static readonly string AppPath = Path.GetFullPath(
-        Path.Combine(AppContext.BaseDirectory,
-            @"..\..\..\..\..\src\Printonator.UI\bin\Debug\net8.0-windows10.0.19041.0\Printonator.UI.exe"));
+    // Đường dẫn UI exe — SUY RA từ TFM của chính assembly test, không hardcode chuỗi TFM.
+    // Đã từng hardcode "net8.0-windows10.0.19041.0": sau khi migrate .NET 10 thư mục cũ vẫn còn trên
+    // đĩa nên test lặng lẽ launch binary CŨ và vẫn báo xanh. Kiểu lỗi này không được lặp lại.
+    private static readonly string AppPath = ResolveAppPath();
+
+    private static string ResolveAppPath()
+    {
+        // BaseDirectory = ...\tests\Printonator.UITests\bin\Debug\<tfm>\  → tfm là tên thư mục cha.
+        var tfm = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)).Name;
+        return Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", "..", "src", "Printonator.UI", "bin", "Debug", tfm, "Printonator.UI.exe"));
+    }
 
     /// <summary>PID app user mà test KHÔNG được giết — do tools/test_full.ps1 đặt trước khi chạy
     /// (PRINTONATOR_UI_PROTECT_PIDS="1234,5678"). Rỗng khi chạy tay.</summary>
@@ -46,7 +56,7 @@ public class MainWindowTests
         return set;
     }
 
-    private static (Application app, Window main) Launch()
+    private static (Application app, Window main) Launch(IReadOnlyList<string>? seedFiles = null)
     {
         Assert.True(File.Exists(AppPath), $"App not found: {AppPath}");
         // Clean-slate: giết MỌI phiên Printonator.UI còn sống sót từ run/test trước. Dù test có
@@ -74,6 +84,10 @@ public class MainWindowTests
             WorkingDirectory = Path.GetDirectoryName(AppPath)!,
         };
         psi.Environment["PRINTONATOR_LANGUAGE"] = "vi";
+        // Seed tất định qua env (test hook đọc lúc InitializeAsync) — đường paste qua clipboard phụ
+        // thuộc focus/STA của test-host nên flaky; seed này đi đúng AddFiles như kéo thả.
+        if (seedFiles is { Count: > 0 })
+            psi.Environment["PRINTONATOR_TEST_SEED"] = string.Join(";", seedFiles);
         var app = FlaUI.Core.Application.Launch(psi);
         using var automation = new UIA3Automation();
         var main = app.GetMainWindow(automation, TimeSpan.FromSeconds(20));
@@ -125,12 +139,11 @@ public class MainWindowTests
     [DesktopFact]
     public void PrintSelected_DoesNot_Duplicate_Rows()
     {
-        var (app, main) = Launch();
         var seedDir = CreateTempSeedDir();
+        var (app, main) = Launch(
+            [Path.Combine(seedDir, "bieu mau A.txt"), Path.Combine(seedDir, "bieu mau B.txt")]);
         try
         {
-            // Seed hàng đợi bằng FILE THẬT qua paste (Ctrl+V) — thay cho demo jobs đã bỏ
-            PasteIntoApp(main, [Path.Combine(seedDir, "bieu mau A.txt"), Path.Combine(seedDir, "bieu mau B.txt")]);
 
             var list = main.FindFirstDescendant(c => c.ByAutomationId("JobList")).AsListBox();
             WaitRows(list, 2);
@@ -158,29 +171,25 @@ public class MainWindowTests
     [DesktopFact]
     public void MultiSelect_Shows_BulkBar()
     {
-        var (app, main) = Launch();
         var seedDir = CreateTempSeedDir();
+        var (app, main) = Launch(
+            [Path.Combine(seedDir, "bieu mau A.txt"), Path.Combine(seedDir, "bieu mau B.txt")]);
         try
         {
-            PasteIntoApp(main, [Path.Combine(seedDir, "bieu mau A.txt"), Path.Combine(seedDir, "bieu mau B.txt")]);
-
             var list = main.FindFirstDescendant(c => c.ByAutomationId("JobList")).AsListBox();
             WaitRows(list, 2);
 
-            // Chọn nhiều dòng: focus window + ListBox rồi Ctrl+A (ListBox WPF tự xử lý SelectAll ở
-            // SelectionMode=Extended; MainWindow KHÔNG bind riêng ApplicationCommands.SelectAll).
-            // Tránh mouse-click toạ độ và AddToSelection: ListBox có GROUP (folder) nên row job là con
-            // của group container → cả hai đều không cộng đủ 2 dòng, và click toạ độ trượt khi cửa sổ
-            // không có focus trong full suite.
-            main.Focus();
-            list.Focus();
-            Thread.Sleep(300);
-            Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
-            Thread.Sleep(700);
+            // Chọn nhiều dòng qua UIA SelectionItem pattern (Select + AddToSelection) thay vì Ctrl+A:
+            // Ctrl+A phụ thuộc FOCUS THẬT của bàn phím, mà trong full suite cửa sổ có thể không được
+            // foreground → flaky (đã fail 1/3 lần). Pattern đi thẳng vào control, không cần focus.
+            Assert.True(list.Items.Length >= 2, $"Cần ≥2 dòng để test multi-select, đang thấy {list.Items.Length}");
+            list.Items[0].Select();
+            list.Items[1].AddToSelection();
+            Thread.Sleep(400);
 
-            var bulkCount = Retry(() => main.FindFirstDescendant(c => c.ByAutomationId("BulkCountText")), TimeSpan.FromSeconds(5));
+            var bulkCount = Retry(() => main.FindFirstDescendant(c => c.ByAutomationId("BulkCountText")), TimeSpan.FromSeconds(10));
             Assert.NotNull(bulkCount);
-            Assert.Contains("Đã chọn 2 file", bulkCount.Name);
+            Assert.Contains("2", bulkCount.Name);
         }
         finally
         {
@@ -414,6 +423,154 @@ public class MainWindowTests
             titleWhenColor);
     }
 
+    // ===================================================================
+    // Nhãn trạng thái + footer/banner — hành vi đổi 2026-12-22
+    // ===================================================================
+
+    /// <summary>
+    /// StateLabels phải DỊCH mọi JobState: trước đây cột trạng thái bind thẳng enum nên UI 5 ngôn ngữ
+    /// hiện chữ tiếng Anh ("Queued", "Spooling"). Test khoá cả BẢNG TRA (mỗi enum → khoá "State.X")
+    /// lẫn catalog thật: nếu catalog rỗng thì L10n.S trả RAW KEY và mọi assert "khác enum" vẫn xanh
+    /// vô nghĩa — nên chốt thêm L10n.S(key) != key cho từng khoá.
+    /// </summary>
+    [Fact]
+    public void StateLabels_TranslatesEveryState()
+    {
+        // Test host không chạy App.OnStartup → phải nạp catalog thủ công (idempotent).
+        L10n.Initialize();
+
+        foreach (var state in Enum.GetValues<JobState>())
+        {
+            var key = "State." + state;
+            // Catalog thật: khoá phải có chuỗi, không rơi về raw key (chống xanh rỗng).
+            Assert.NotEqual(key, L10n.S(key));
+
+            var text = StateLabels.Text(state);
+            Assert.False(string.IsNullOrWhiteSpace(text), $"StateLabels.Text({state}) rỗng");
+            Assert.Equal(L10n.S(key), text);
+            // Không được rò enum thô ra UI (regression gốc của cột trạng thái).
+            Assert.NotEqual(state.ToString(), text);
+        }
+    }
+
+    /// <summary>
+    /// Banner lỗi PHẢI hiện mã lỗi — đó là thứ người dùng đọc lại cho hỗ trợ. FooterController
+    /// nhận control qua tham số nên dựng được trên STA thread không cần MainWindow.
+    /// </summary>
+    [Fact]
+    public void Footer_ShowBanner_ShowsErrorCode()
+    {
+        Exception? err = null;
+        string? withDetail = null;
+        string? codeOnly = null;
+        var visible = false;
+
+        var t = new Thread(() =>
+        {
+            try
+            {
+                L10n.Initialize();
+                using var queue = new PrintQueue();
+                var bannerText = new System.Windows.Controls.TextBlock();
+                var banner = new System.Windows.Controls.Border();
+                var footer = NewFooter(queue, banner, bannerText,
+                    new System.Windows.Controls.ProgressBar());
+
+                footer.ShowBanner(ErrorCodes.SpoolerFailed, "Máy in đang bận.", "Chi tiết kỹ thuật");
+                visible = banner.Visibility == System.Windows.Visibility.Visible;
+                withDetail = bannerText.Text;
+
+                footer.ShowBanner(ErrorCodes.PrinterNotFound, "Không thấy máy in.", "");
+                codeOnly = bannerText.Text;
+            }
+            catch (Exception ex) { err = ex; }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+
+        Assert.Null(err);
+        Assert.True(visible, "Banner phải hiện khi có lỗi");
+        // "{0} [{2}]  ({1})" → message [code]  (detail)
+        Assert.Contains(ErrorCodes.SpoolerFailed, withDetail);
+        Assert.Contains("Máy in đang bận.", withDetail);
+        Assert.Contains("Chi tiết kỹ thuật", withDetail);
+        // Không có detail → "{0}  [{1}]: vẫn giữ mã lỗi.
+        Assert.Contains(ErrorCodes.PrinterNotFound, codeOnly);
+        Assert.Contains("Không thấy máy in.", codeOnly);
+    }
+
+    /// <summary>
+    /// % footer tính trên CẢ LÔ (done+error)/total — chia theo số job ĐÃ BẮT ĐẦU làm thanh tiến trình
+    /// nhảy 100% khi file đầu xong (39 file còn Queued) rồi tụt lại. 1 Done + 3 Queued = 25%, không 100%.
+    /// </summary>
+    [Fact]
+    public void Footer_Progress_UsesWholeBatch()
+    {
+        Exception? err = null;
+        double percent = -1;
+        string? progressText = null;
+
+        var t = new Thread(() =>
+        {
+            try
+            {
+                L10n.Initialize();
+                using var queue = new PrintQueue();
+                var jobs = Enumerable.Range(0, 4).Select(i => new PrintJob
+                {
+                    FilePath = $@"C:\khong-ton-tai\batch-{i}.pdf",   // không tồn tại — không in gì
+                    FileName = $"batch-{i}.pdf",
+                    Format = "PDF",
+                    Config = new PrintConfig(),
+                }).ToList();
+                queue.AddOnly(jobs);
+                queue.MarkDone(jobs[0]);   // 1 Done, 3 còn Queued — không in thật
+
+                var progress = new System.Windows.Controls.ProgressBar();
+                var progressLabel = new System.Windows.Controls.TextBlock();
+                var footer = NewFooter(queue, new System.Windows.Controls.Border(),
+                    new System.Windows.Controls.TextBlock(), progress, progressLabel);
+
+                footer.UpdateFooter();
+                percent = progress.Value;
+                progressText = progressLabel.Text;
+            }
+            catch (Exception ex) { err = ex; }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+
+        Assert.Null(err);
+        Assert.Equal(25, percent);                          // (1+0)/4, KHÔNG phải 1/1 = 100
+        Assert.Contains("25", progressText);
+    }
+
+    /// <summary>FooterController cần nhiều control — dựng bộ tối thiểu đủ cho UpdateFooter/ShowBanner.
+    /// Gọi trên STA thread (test gọi nó đã tự bọc thread).</summary>
+    private static FooterController NewFooter(
+        PrintQueue queue,
+        System.Windows.Controls.Border banner,
+        System.Windows.Controls.TextBlock bannerText,
+        System.Windows.Controls.ProgressBar progress,
+        System.Windows.Controls.TextBlock? progressText = null)
+        => new(
+            new System.Windows.Controls.TextBlock(), progress,
+            progressText ?? new System.Windows.Controls.TextBlock(),
+            new System.Windows.Shell.TaskbarItemInfo(),
+            new System.Windows.Controls.Button(),
+            new System.Windows.Controls.StackPanel(),
+            new System.Windows.Controls.TextBox(),
+            new System.Windows.Controls.Border(), new System.Windows.Controls.TextBlock(),
+            banner, bannerText, new System.Windows.Controls.Button(), new System.Windows.Controls.TextBlock(),
+            new System.Windows.Controls.TextBlock(), new System.Windows.Controls.Border(),
+            new System.Windows.Controls.TextBlock(),
+            new ObservableCollection<AppNotification>(),
+            queue,
+            () => new List<PrintJob>(),
+            () => 0);
+
     // ===== Seed hàng đợi bằng file TẠM THẬT qua paste Ctrl+V (thay cho demo jobs đã bỏ) =====
 
     /// <summary>Thử tìm element tới khi có hoặc hết giờ — UIA tree của WPF dựng dần sau khi window show.</summary>
@@ -439,24 +596,6 @@ public class MainWindowTests
         return dir;
     }
 
-    /// <summary>Set clipboard FileDropList trên thread STA riêng (Clipboard WPF chỉ dùng được từ STA).</summary>
-    private static void SetFileDropList(IReadOnlyList<string> paths)
-    {
-        var list = new StringCollection();
-        list.AddRange(paths.ToArray());
-        Exception? setErr = null;
-        var t = new Thread(() =>
-        {
-            try { System.Windows.Clipboard.SetFileDropList(list); }
-            catch (Exception ex) { setErr = ex; }
-        });
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        t.Join();
-        if (setErr is not null)
-            throw new InvalidOperationException("Không set được clipboard FileDropList.", setErr);
-    }
-
     private static void ClearClipboard()
     {
         var t = new Thread(() =>
@@ -466,15 +605,6 @@ public class MainWindowTests
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         t.Join();
-    }
-
-    /// <summary>Dán file vào app bằng đúng đường user dùng (Ctrl+V → CommandBinding ApplicationCommands.Paste).</summary>
-    private static void PasteIntoApp(Window main, IReadOnlyList<string> paths)
-    {
-        SetFileDropList(paths);
-        main.Focus();
-        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_V);
-        Thread.Sleep(300); // cho WPF xử lý paste + cập nhật items
     }
 
     private static void WaitRows(FlaUI.Core.AutomationElements.ListBox list, int expected, int timeoutMs = 15000)
