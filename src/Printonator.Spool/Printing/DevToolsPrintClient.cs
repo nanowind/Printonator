@@ -89,7 +89,7 @@ public sealed class DevToolsPrintClient
             if (proc is null)
                 return new Session(null, null, 0, $"Không khởi động được {Path.GetFileName(browserPath)}.");
             // Đăng ký PID headless để app có thể dọn mồ côi đúng lúc đóng — không đụng browser user.
-            try { BrowserPrintEngine.SpawnedBrowserPids.Add(proc.Id); } catch { }
+            try { BrowserPrintEngine.TrackBrowserPid(proc.Id); } catch { }
 
             var (port, stderr) = await ReadDebugPortAsync(proc, cts.Token);
             if (port <= 0)
@@ -134,6 +134,9 @@ public sealed class DevToolsPrintClient
                 proc.WaitForExit(5000);
             }
             catch { }
+            // GỠ PID khỏi danh sách dọn mồ côi ngay khi process đã chết: bag chỉ-Add sẽ giữ PID cũ
+            // suốt phiên, và Windows tái sử dụng PID — lúc đóng app có thể kill nhầm process khác.
+            try { BrowserPrintEngine.UntrackBrowserPid(proc.Id); } catch { }
             try { proc.Dispose(); } catch { }
         }
     }

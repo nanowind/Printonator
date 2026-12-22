@@ -87,9 +87,14 @@ public sealed class WatermarkPrintEngine : IPrintEngine
         {
             // TÔN TRỌNG page range + parity (trước đây rasterize TOÀN BỘ trang → in cả file dù
             // user đã chọn 1-3). ResolveSelectedPages đã xử lý range/parity/page count.
-            int[]? pages = null;
-            try { pages = CdpPrintParams.ResolveSelectedPages(job); } catch { }
-            pages ??= job.PageCount > 0 ? Enumerable.Range(1, job.PageCount).ToArray() : [1];
+            // TÔN TRỌNG page range + parity (trước đây rasterize TOÀN BỘ trang → in cả file dù
+            // user đã chọn 1-3). Bản CHECKED: range sai → KHÔNG watermark cả file, rớt mềm về inner
+            // engine (in đúng nguyên bản, không bịa trang) — caller đã có nhánh xử lý "" này.
+            int[]? pages;
+            var pagesRes = CdpPrintParams.ResolveSelectedPagesChecked(job);
+            if (!pagesRes.IsSuccess) return "";
+            pages = pagesRes.Value
+                    ?? (job.PageCount > 0 ? Enumerable.Range(1, job.PageCount).ToArray() : [1]);
 
             var rendered = await WindowsPdfRasterizer.RenderPagesAsync(job.FilePath, pages, ct);
             if (!rendered.IsSuccess || rendered.Value is not { Count: > 0 } imgs)

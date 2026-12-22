@@ -29,14 +29,21 @@ public sealed class TempDir : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        try
+        // Vài lần thử: handler in (Word/Edge/Adobe) có thể còn đang mở file trong thư mục này —
+        // xoá đúng lúc đó thất bại im lặng và để lại rác, hoặc tệ hơn là handler đọc file đã mất.
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            if (Directory.Exists(_dirPath))
+            try
+            {
+                if (!Directory.Exists(_dirPath)) return;
                 Directory.Delete(_dirPath, recursive: true);
-        }
-        catch
-        {
-            // Best-effort cleanup; ignore errors
+                return;
+            }
+            catch
+            {
+                if (attempt == 3) return; // best-effort
+                System.Threading.Thread.Sleep(200 * attempt);
+            }
         }
     }
 

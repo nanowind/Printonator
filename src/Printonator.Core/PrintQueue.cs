@@ -358,10 +358,10 @@ public sealed class PrintQueue : IDisposable
         var engines = PickEngines(job.Format);
         if (engines is null || !engines.Any())
         {
-            // Mặc định khi chưa gắn engine: đánh dấu thành công để UI demo chạy được.
-            await Task.Delay(50, ct); // mô phỏng xử lý — tôn trọng token (cancel → OCE)
-            job.PageCount = job.PageCount > 0 ? job.PageCount : 1;
-            return Result<bool>.Ok(true);
+            // KHÔNG có engine nào = KHÔNG in được. Trước đây chỗ này chờ 50 ms rồi trả Ok(true) để
+            // "UI demo chạy được" — hậu quả thật: cold start qua shell menu (args xử lý trước khi
+            // EngineRegistry.RegisterAll chạy ở Loaded) báo "in xong", history ghi Done, không có tờ nào.
+            return Result<bool>.Fail(PrintErrorFactory.EngineNotFound(job.Format));
         }
 
         // Chạy lần lượt từng engine theo ưu tiên — engine đầu fail (không xử lý được file/printer)

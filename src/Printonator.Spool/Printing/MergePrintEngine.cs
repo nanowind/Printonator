@@ -47,7 +47,9 @@ public sealed class MergePrintEngine : IPrintEngine
         using var temp = TempDir.Create("printonator-merge");
         var tempDir = temp.FullPath;
         {
-            var html = await BuildMergeHtmlAsync(jobs, ct);
+            var htmlRes = await BuildMergeHtmlAsync(jobs, ct);
+            if (!htmlRes.IsSuccess) return Result<bool>.Fail(htmlRes.Error!);
+            var html = htmlRes.Value!;
             if (string.IsNullOrWhiteSpace(html))
                 return Result<bool>.Fail(PrintErrorFactory.UnsupportedFormat("lô không có file hợp lệ"));
 
@@ -61,8 +63,9 @@ public sealed class MergePrintEngine : IPrintEngine
         }
     }
 
-    /// <summary>Dựng HTML gộp: PDF → ảnh từng trang (page-break), ảnh → data-URI, TXT/CSV → &lt;pre&gt; escaped.</summary>
-    internal static async Task<string> BuildMergeHtmlAsync(IReadOnlyList<PrintJob> jobs, CancellationToken ct)
+    /// <summary>Dựng HTML gộp: PDF → ảnh từng trang (page-break), ảnh → data-URI, TXT/CSV → &lt;pre&gt; escaped.
+    /// Trả Result để range sai của BẤT KỲ file nào dừng cả lô ("in sai mà im lặng" thay vì báo lỗi).</summary>
+    internal static async Task<Result<string>> BuildMergeHtmlAsync(IReadOnlyList<PrintJob> jobs, CancellationToken ct)
     {
         var sb = new System.Text.StringBuilder();
         // B&W: lọc xám bằng CSS (driver có thể bỏ qua dmColor). Mode khác → "" (markup không đổi).
@@ -79,7 +82,13 @@ public sealed class MergePrintEngine : IPrintEngine
 
             if (fmt == "PDF")
             {
-                var rendered = await WindowsPdfRasterizer.RenderPagesAsync(job.FilePath, PagesOf(job), ct);
+                // CHECKED: range sai (vượt số trang, section không tồn tại) → LỖI, không gộp cả file.
+                var pagesRes = CdpPrintParams.ResolveSelectedPagesChecked(job);
+                if (!pagesRes.IsSuccess) return Result<string>.Fail(pagesRes.Error!);
+                // Ok(null) = in cả file (range All, chưa lọc) → cần dãy 1..PageCount cho rasterizer.
+                var pages = pagesRes.Value
+                            ?? (job.PageCount > 0 ? Enumerable.Range(1, job.PageCount).ToArray() : [1]);
+                var rendered = await WindowsPdfRasterizer.RenderPagesAsync(job.FilePath, pages, ct);
                 if (rendered.IsSuccess && rendered.Value is { Count: > 0 } imgs)
                 {
                     for (var i = 0; i < imgs.Count; i++)
@@ -96,7 +105,7 @@ public sealed class MergePrintEngine : IPrintEngine
         }
 
         sb.Append("</body></html>");
-        return sb.ToString();
+        return Result<string>.Ok(sb.ToString());
     }
 
     /// <summary>
@@ -133,13 +142,6 @@ public sealed class MergePrintEngine : IPrintEngine
     /// <see cref="WatermarkPrintEngine"/> (ResolveSelectedPages xử lý range/parity/page count).
     /// Không có range và không lọc lẻ/chẵn → in cả file (đường cũ, không đổi).
     /// </summary>
-    private static IReadOnlyList<int> PagesOf(PrintJob job)
-    {
-        int[]? pages = null;
-        try { pages = CdpPrintParams.ResolveSelectedPages(job); } catch { }
-        return pages ?? (job.PageCount > 0 ? Enumerable.Range(1, job.PageCount).ToArray() : [1]);
-    }
-
     private static Result<bool> FailCoverEmpty(string msg, string hint)
         => Result<bool>.Fail(new PrintError
         {

@@ -16,6 +16,10 @@ namespace Printonator.Spool.Printing;
 /// </summary>
 public sealed class SpoolPrintEngine : IPrintEngine
 {
+    /// <summary>Nhịp chờ handler đọc xong file khi không đọc được hàng đợi spooler (máy mạng/WSD,
+    /// handler tự xử lý). Không phải bằng chứng đã in — chỉ đủ để file tạm không bị xoá dưới chân handler.</summary>
+    private const int HandlerGraceMs = 5000;
+
     public bool CanHandle(string format) => true; // mọi định dạng — shell xử lý
 
     public Task<Result<bool>> PrintAsync(PrintJob job, CancellationToken ct)
@@ -31,6 +35,18 @@ public sealed class SpoolPrintEngine : IPrintEngine
                 Category = PrintErrorCategory.Config,
                 Message = $"Không in riêng trang lẻ/chẵn được bằng lệnh in của Windows (chỉ in cả file) — nên không in {job.FileName}.",
                 Hint = "Cài MS Office để in file Office đúng cấu hình, bỏ bộ lọc lẻ/chẵn, hoặc nhập page range cụ thể (vd \"1-3,5\").",
+            }));
+
+        // Page range CỤ THỂ cũng không biểu diễn được bằng printto (không có tham số trang): in cả file
+        // rồi báo Done chính là "in sai mà im lặng". Các đường render đã cắt sẵn PDF và set
+        // PageRange="All" trên config tạm, nên tới đây chỉ còn range user thật sự yêu cầu.
+        if (!IsWholeDocument(job.Config.PageRange))
+            return Task.FromResult(Result<bool>.Fail(new PrintError
+            {
+                Code = ErrorCodes.UnsupportedOption,
+                Category = PrintErrorCategory.Config,
+                Message = $"Không in được riêng trang \"{job.Config.PageRange}\" bằng lệnh in của Windows — nên không in {job.FileName}.",
+                Hint = "Cài MS Office/Edge để in đúng khoảng trang, hoặc bỏ khoảng trang rồi in cả file.",
             }));
 
         List<Process> spawned = new();   // scope ngoài try — catch cần biết đã gửi bao nhiêu bản
@@ -183,6 +199,11 @@ public sealed class SpoolPrintEngine : IPrintEngine
                         // xong, tránh N lệnh printto đè nhau mở cùng 1 file (Word/Excel single-instance
                         // → chỉ 1 bản thật + N-1 process mồ côi).
                         ct.WaitHandle.WaitOne(1500);   // cancel-aware (Sleep sẽ chặn nút Hủy tới 1.5s)
+                    else if (wait == PrintWaitResult.NotSeen)
+                        // Bản CUỐI mà không thấy job trong spooler: handler có thể CHƯA kịp mở file.
+                        // Người gọi (engine render) xoá thư mục tạm ngay khi method này trả về → handler
+                        // mở file đã bị xoá (job Done, không ra giấy). Chờ một nhịp để handler đọc xong file.
+                        ct.WaitHandle.WaitOne(HandlerGraceMs);
                 }
             }
             catch (OperationCanceledException)
@@ -329,6 +350,11 @@ public sealed class SpoolPrintEngine : IPrintEngine
 
     /// <summary>Kiểm tra tên máy in chỉ chứa ký tự an toàn cho ShellExecute: chữ (kể cả tiếng Việt),
     /// số, khoảng trắng, . - _ ( ) # @ , ' — đủ cho tên máy in thật, chặn &amp; | ; $ ` " \ ngoặc nhọn.</summary>
+    /// <summary>PageRange rỗng/"All" = in cả file. Dùng chung cho mọi chỗ cần hỏi "range có ý nghĩa không".</summary>
+    private static bool IsWholeDocument(string? pageRange)
+        => string.IsNullOrWhiteSpace(pageRange)
+           || pageRange.Trim().Equals("All", StringComparison.OrdinalIgnoreCase);
+
     private static bool ValidPrinterName(string? name)
         => !string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name, @"^[\p{L}\p{N}\s.\-_()#@,']+$");
 }

@@ -160,7 +160,35 @@ public sealed class OfficeComPrintEngine : IPrintEngine
     private static void RestoreLeaseFor(PrintJob job)
     {
         var leasePrinter = ResolvePrinterNameForDevMode(DefaultPrinter.Resolve(job.Config.PrinterName));
-        if (leasePrinter is not null) PrinterDialogs.RestoreActive(leasePrinter);
+        if (leasePrinter is not null)
+        {
+            PrinterDialogs.RestoreActive(leasePrinter);
+            RestoreDefaultPrinterFor(leasePrinter);
+        }
+    }
+
+    /// <summary>
+    /// Máy in mặc định Windows đã bị đổi cho từng máy in (Excel cần default = máy in job để PrintOut
+    /// theo range trên driver WSD/mạng). Khoá = tên máy in job, giá trị = default TRƯỚC khi đổi.
+    /// Sống ở FIELD chứ không phải biến local để nhánh timeout/cancel khôi phục được — đường đó
+    /// bỏ rơi STA thread, `finally` không bao giờ chạy.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?>
+        PendingDefaultRestore = new(StringComparer.OrdinalIgnoreCase);
+
+    private static void RememberDefaultPrinter(string printer, string? previous)
+    {
+        // Default cũ null = không đọc được → vẫn ghi nhận để biết "đang nợ" và không ghi đè giá trị
+        // hợp lệ đã lưu từ lần đổi trước (job chạy tuần tự nên hiếm, nhưng rẻ).
+        PendingDefaultRestore.TryAdd(printer, previous);
+    }
+
+    private static void ForgetDefaultPrinter(string printer) => PendingDefaultRestore.TryRemove(printer, out _);
+
+    private static void RestoreDefaultPrinterFor(string printer)
+    {
+        if (!PendingDefaultRestore.TryRemove(printer, out var previous)) return;
+        if (previous is not null) SetWindowsDefaultPrinter(previous);
     }
 
     /// <summary>Dọn PID Office do engine tự spawn khi timeout/cancel — không đụng Office người dùng đang mở
@@ -522,6 +550,9 @@ public sealed class OfficeComPrintEngine : IPrintEngine
         {
             prevDefault = GetWindowsDefaultPrinter();
             SetWindowsDefaultPrinter(printer);
+            // Ghi vào FIELD: timeout/cancel bỏ rơi STA thread nên `finally` không chạy, biến local
+            // prevDefault mất theo — máy in mặc định của Windows kẹt ở máy mạng mãi mãi.
+            RememberDefaultPrinter(printer, prevDefault);
         }
         var before = SnapshotOfficePids("EXCEL");
         var app = CreateApp("Excel.Application");
@@ -660,6 +691,7 @@ public sealed class OfficeComPrintEngine : IPrintEngine
             Try(() => app.Quit());
             Try(() => Marshal.FinalReleaseComObject(app));
             if (prevDefault is not null) SetWindowsDefaultPrinter(prevDefault); // khôi phục máy in mặc định
+            if (printer is not null) ForgetDefaultPrinter(printer);
         }
     }
 

@@ -20,7 +20,14 @@ public sealed class BrowserPrintEngine : IPrintEngine
     /// PID của các headless browser do engine này spawn (để dọn mồ côi đúng khi đóng app mà không
     /// đụng browser THẬT của user). Thread-safe — chạy từ nhiều job song song.
     /// </summary>
-    public static System.Collections.Concurrent.ConcurrentBag<int> SpawnedBrowserPids { get; } = new();
+    public static System.Collections.Concurrent.ConcurrentDictionary<int, byte> SpawnedBrowserPids { get; } = new();
+
+    /// <summary>Đăng ký PID headless vừa spawn.</summary>
+    public static void TrackBrowserPid(int pid) => SpawnedBrowserPids.TryAdd(pid, 0);
+
+    /// <summary>Gỡ PID ngay khi process đã chết — bag chỉ-Add giữ PID cũ suốt phiên và Windows
+    /// tái sử dụng PID, nên lúc đóng app có thể kill nhầm process lạ.</summary>
+    public static void UntrackBrowserPid(int pid) => SpawnedBrowserPids.TryRemove(pid, out _);
 
     private static readonly string[] BrowserFormats =
         ["PDF", "PNG", "JPG", "JPEG", "BMP", "GIF", "TIF", "TIFF", "WEBP", "ICO", "JFIF", "TXT", "CSV"];

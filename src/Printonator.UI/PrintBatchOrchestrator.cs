@@ -153,6 +153,13 @@ public sealed class PrintBatchOrchestrator
 
         ApplySelectedPrinter(ready);
 
+        // ===== Đếm số trang TRƯỚC mọi quyết định (ước lượng giấy + hộp xác nhận lô lớn) =====
+        // Trước đây probe nằm trong nhánh trang bìa, nên lô không bật bìa có PageCount = 0 cho tới
+        // lúc in: "~N tờ" trong hộp xác nhận tính 1 tờ/file (tức là hộp chỉ hiện khi thật ra lô nhỏ),
+        // và cột Số trang luôn trống. PDF/ảnh rẻ; Office chỉ mở 1 phiên/nhóm.
+        try { await Task.Run(() => PageCountProber.ProbeAsync(ready, CancellationToken.None)); }
+        catch { /* probe lỗi → giữ PageCount 0, ước lượng bảo thủ; không chặn in */ }
+
         try
         {
             // ===== Gộp file (T2.4): job bật MergeIntoOneFile → in chung 1 bản qua MergePrintEngine =====
@@ -227,11 +234,9 @@ public sealed class PrintBatchOrchestrator
                 var printerName = cfg.PrinterName ?? "mặc định";
                 var coverOutputDir = Path.GetDirectoryName(ready.First().FilePath);
 
-                // Mọi format đều ? khi bìa dựng TRƯỚC khi in (PageCount điền trong lúc in) → probe hết ở đây.
-                // PDF: nhanh (không mở app). Ảnh: 1. Office: 1 session/nhóm (~4s lần đầu Excel). TXT: giữ ? (không ước lượng bừa).
-                // Không bao giờ ném — probe lỗi → bìa ghi ? cho file đó.
-                // Chạy trên thread pool: lô toàn Office thì ProbeAsync chưa await gì trước khi vào COM
-                // → gọi thẳng sẽ đứng UI thread tới ~15s.
+                // Số trang ĐÃ probe ở pre-flight phía trên (trước hộp xác nhận) — không probe lần hai.
+                // ProbeAsync tự bỏ qua job đã có PageCount > 0 nên lời gọi này chỉ là lưới an toàn cho
+                // job lọt qua (vd a Job được thêm sau khi pre-flight chạy).
                 try { await Task.Run(() => PageCountProber.ProbeAsync(ready, CancellationToken.None)); }
                 catch { /* PageCount giữ 0 → bìa ghi "?" */ }
 
@@ -392,12 +397,21 @@ public sealed class PrintBatchOrchestrator
                     }
                 };
                 _queue.JobStateChanged += handler;
-                if (pending.All(j => terminal.Contains(j.State)))
+                try
                 {
-                    _queue.JobStateChanged -= handler;
-                    tcs.TrySetResult(true);
+                    if (pending.All(j => terminal.Contains(j.State)))
+                    {
+                        _queue.JobStateChanged -= handler;
+                        tcs.TrySetResult(true);
+                    }
+                    await tcs.Task;
                 }
-                await tcs.Task;
+                finally
+                {
+                    // LUÔN gỡ handler — nhánh stop-on-error `break` ở trên bỏ qua vòng này, và một
+                    // subscriber còn sống sẽ giữ pending/tcs/jobs mãi mãi (rò rỉ theo từng lô bị ngắt).
+                    _queue.JobStateChanged -= handler;
+                }
                 toWait.RemoveWhere(j => terminal.Contains(j.State));
             }
         }
